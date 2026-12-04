@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 type MockState struct {
@@ -50,6 +51,10 @@ func NewTestController() *Controller {
 	controller.barrier = barrier
 	controller.clientState = MockState{true, false}
 	return controller
+}
+
+func counter(c *Controller, name string) uint64 {
+	return c.metrics.(*metrics.Metrics).Counter(name).Value()
 }
 
 func TestAuthenticate(t *testing.T) {
@@ -182,6 +187,36 @@ func TestAuthenticate(t *testing.T) {
 		assert.Nil(t, res)
 
 		client.AssertCalled(t, "Connect", mock.Anything, &expectedReq)
+	})
+
+	t.Run("Canceled during RPC with gRPC status error", func(t *testing.T) {
+		controller := NewTestController()
+		client := mocks.RPCClient{}
+		controller.client = &client
+		url := "/cancel-cables-3"
+		headers := make(map[string]string)
+
+		expectedReq := pb.ConnectionRequest{
+			Env: &pb.Env{Url: url, Headers: headers},
+		}
+
+		canceledCtx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		client.On("Connect", mock.Anything,
+			&expectedReq).Return(
+			nil,
+			func(ctx context.Context, req *pb.ConnectionRequest, opts ...grpc.CallOption) error {
+				cancel()
+				return status.FromContextError(canceledCtx.Err()).Err()
+			})
+
+		res, err := controller.Authenticate(canceledCtx, "42", &common.SessionEnv{URL: url, Headers: &headers})
+		assert.Nil(t, err)
+		assert.Nil(t, res)
+
+		assert.Equal(t, uint64(1), counter(controller, metricsRPCCanceled))
+		assert.Equal(t, uint64(0), counter(controller, metricsRPCFailures))
 	})
 }
 
@@ -670,10 +705,6 @@ func TestWaitTimeout(t *testing.T) {
 		require.NoError(t, barrier.Acquire(context.Background()))
 
 		return controller, client
-	}
-
-	counter := func(c *Controller, name string) uint64 {
-		return c.metrics.(*metrics.Metrics).Counter(name).Value()
 	}
 
 	t.Run("Defaults to the command timeout", func(t *testing.T) {

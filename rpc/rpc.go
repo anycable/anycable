@@ -607,11 +607,11 @@ func (c *Controller) retry(ctx context.Context, sid string, callback func(contex
 			return res, nil
 		}
 
-		if errors.Is(err, context.Canceled) {
+		if errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled) {
 			if lastSeenErr != nil {
 				return nil, errorx.Decorate(lastSeenErr, "canceled retrying")
 			}
-			return nil, err
+			return nil, context.Canceled
 		}
 
 		lastSeenErr = err
