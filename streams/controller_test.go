@@ -162,6 +162,41 @@ func TestStreamsController(t *testing.T) {
 		assert.Equal(t, -1, res.DisconnectInterest)
 		assert.Equal(t, "chat:2021", res.IState[common.WHISPER_STREAM_STATE])
 	})
+
+	t.Run("Subscribe - public - whisper", func(t *testing.T) {
+		conf := NewConfig()
+		conf.Public = true
+		subject := NewStreamsController(&conf, slog.Default())
+
+		identifier := `{"channel":"$pubsub","stream_name":"chat:2021"}`
+
+		res, err := subject.Subscribe(context.Background(), "42", nil, "name=jack", identifier)
+
+		require.NoError(t, err)
+		require.Equal(t, common.SUCCESS, res.Status)
+		assert.Equal(t, "chat:2021", res.IState[common.WHISPER_STREAM_STATE])
+	})
+
+	t.Run("Subscribe - whispers disabled", func(t *testing.T) {
+		conf := NewConfig()
+		conf.Secret = key
+		conf.Public = true
+		conf.Whisper = true
+		conf.NoWhisper = true
+		subject := NewStreamsController(&conf, slog.Default())
+
+		for _, identifier := range []string{
+			`{"channel":"$pubsub","stream_name":"chat:2021"}`,
+			`{"channel":"$pubsub","signed_stream_name":"` + stream + `"}`,
+		} {
+			res, err := subject.Subscribe(context.Background(), "42", nil, "name=jack", identifier)
+
+			require.NoError(t, err)
+			require.Equal(t, common.SUCCESS, res.Status)
+			assert.Equal(t, []string{"chat:2021"}, res.Streams)
+			assert.NotContains(t, res.IState, common.WHISPER_STREAM_STATE)
+		}
+	})
 }
 
 func TestTurboController(t *testing.T) {

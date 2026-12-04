@@ -181,6 +181,22 @@ func (r *Runner) Run() error {
 		r.log.Warn("Server is running in the public mode")
 	}
 
+	if streamsConf := r.config.Streams; streamsConf.PubSubChannel != "" && !streamsConf.NoWhisper {
+		if streamsConf.Whisper && streamsConf.Secret != "" {
+			if streamsConf.Turbo && streamsConf.GetTurboSecret() == streamsConf.Secret {
+				r.log.Warn("Whispering is enabled for signed streams and Turbo Streams use the same secret: clients can whisper to Turbo streams; provide a different secret via --turbo_streams_secret")
+			}
+
+			if streamsConf.CableReady && streamsConf.GetCableReadySecret() == streamsConf.Secret {
+				r.log.Warn("Whispering is enabled for signed streams and CableReady uses the same secret: clients can whisper to CableReady streams; provide a different secret via --cable_ready_secret")
+			}
+		}
+
+		if streamsConf.Public {
+			r.log.Warn("Public streams allow whispering: any client can publish to any stream; do not use it in production with Turbo Streams, or disable whispers via --no_streams_whisper")
+		}
+	}
+
 	if r.config.Redis.TLSVerificationSkipped() {
 		r.log.Warn("Redis server TLS certificate is not verified; set --redis_tls_verify=true to enable verification")
 	}

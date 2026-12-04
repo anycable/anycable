@@ -17,6 +17,9 @@ type Config struct {
 	// Whisper determines if whispering is enabled for pub/sub streams
 	Whisper bool `toml:"whisper"`
 
+	// NoWhisper disables whispering for all pub/sub streams, including public ones
+	NoWhisper bool `toml:"no_whisper"`
+
 	// Presence determines if presence is enabled for pub/sub streams
 	Presence bool `toml:"presence"`
 
@@ -82,6 +85,13 @@ func (c Config) ToToml() string {
 		result.WriteString("whisper = true\n")
 	} else {
 		result.WriteString("# whisper = true\n")
+	}
+
+	result.WriteString("# Disable whispering for all pub/sub streams (including public ones)\n")
+	if c.NoWhisper {
+		result.WriteString("no_whisper = true\n")
+	} else {
+		result.WriteString("# no_whisper = true\n")
 	}
 
 	result.WriteString("# Enable presence support for pub/sub streams\n")

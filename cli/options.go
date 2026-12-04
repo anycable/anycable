@@ -1401,6 +1401,23 @@ func signedStreamsCLIFlags(c *config.Config, turboRailsKey *string, cableReadyKe
 		},
 
 		&cli.BoolFlag{
+			Name:  "no_pubsub_channel",
+			Usage: "Disable the pub/sub channel ($pubsub), i.e., direct subscriptions to signed and public streams",
+			Action: func(ctx *cli.Context, val bool) error {
+				if val {
+					c.Streams.PubSubChannel = ""
+				}
+				return nil
+			},
+		},
+
+		&cli.BoolFlag{
+			Name:        "no_streams_whisper",
+			Usage:       "Disable whispering for all pub/sub streams (including public ones)",
+			Destination: &c.Streams.NoWhisper,
+		},
+
+		&cli.BoolFlag{
 			Name:        "streams_presence",
 			Usage:       "Enable presence for signed pub/sub streams",
 			Destination: &c.Streams.Presence,

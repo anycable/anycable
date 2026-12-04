@@ -146,7 +146,9 @@ $signed_stream_name = $encoded . '--' . $digest;
 
 _Whispering_ is an ability to publish _transient_ broadcasts from clients, i.e., without touching your backend. This is useful when you want to share client-only information from one connection to others. Typical examples include typing indicators, cursor position sharing, etc.
 
-Whispering must be enabled explicitly for signed streams via the `--streams_whisper` (`ANYCABLE_STREAMS_WHISPER=true`) option. Public streams always allow whispering.
+Whispering must be enabled explicitly for signed streams via the `--streams_whisper` (`ANYCABLE_STREAMS_WHISPER=true`) option. Public streams allow whispering by default; you can turn whispering off for all pub/sub streams (public ones included) via the `--no_streams_whisper` (`ANYCABLE_NO_STREAMS_WHISPER=true`) option.
+
+> ⚠️ Whispers are delivered to **all** subscribers of the stream, no matter which channel they used to subscribe (pub/sub, Turbo Streams, or a regular channel), and look like regular broadcasts to them. Thus, anyone who can subscribe to a stream via the pub/sub channel with whispering enabled can publish arbitrary messages to it (for example, HTML rendered by Turbo). See the [Hotwire security notes](#whispering-and-hotwire) below.
 
 Here is an example client code using AnyCable JS SDK:
 
@@ -163,30 +165,37 @@ channel.on("message", (msg) => {
 channel.whisper({event: "typing", name: user.name})
 ```
 
-## Hotwire and CableReady support
+## Hotwire support
 
-AnyCable can be used to serve Hotwire ([Turbo Streams](https://turbo.hotwired.dev/handbook/streams)) and [CableReady](https://cableready.stimulusreflex.com) (v5+) subscriptions right at the real-time server using the same signed streams functionality under the hood (and, thus, without performing any RPC calls to authorize subscriptions).
+AnyCable can be used to serve Hotwire ([Turbo Streams](https://turbo.hotwired.dev/handbook/streams)) subscriptions right at the real-time server using the same signed streams functionality under the hood (and, thus, without performing any RPC calls to authorize subscriptions).
 
-In combination with [JWT authentication](./jwt_identification.md), this feature makes it possible to run AnyCable in a standalone mode for Hotwire/CableReady applications.
+In combination with [JWT authentication](./jwt_identification.md), this feature makes it possible to run AnyCable in a standalone mode for Hotwire applications.
 
 > 🎥 Check out this [AnyCasts episode](https://anycable.io/blog/anycasts-rails-7-hotwire-and-anycable/) to learn how to use AnyCable with Hotwire Rails application in a RPC-less way.
 
-You must explicitly enable Turbo Streams or CableReady signed streams support at the AnyCable server side by specifying the `--turbo_streams` (`ANYCABLE_TURBO_STREAMS=true`) or `--cable_ready_streams` (`ANYCABLE_CABLE_READY_STREAMS=true`) option respectively.
+You must explicitly enable Turbo Streams signed streams support at the AnyCable server side by specifying the `--turbo_streams` (`ANYCABLE_TURBO_STREAMS=true`) option.
 
-You must also provide the `--streams_secret` corresponding to the secret you use for Turbo/CableReady. You can configure them in your Rails application as follows:
+You must also provide the `--streams_secret` corresponding to the secret you use for Turbo. You can configure it in your Rails application as follows:
 
 ```ruby
 # Turbo configuration
 
 # config/environments/production.rb
 config.turbo.signed_stream_verifier_key = "<SECRET>"
-
-# CableReady configuration
-
-# config/initializers/cable_ready.rb
-CableReady.configure do |config|
-  config.verifier_key = "<SECRET>"
-end
 ```
 
-You can also specify custom secrets for Turbo Streams and CableReady via the `--turbo_streams_secret` and `--cable_ready_secret` parameters respectively.
+You can also specify a custom secret for Turbo Streams via the `--turbo_streams_secret` (`ANYCABLE_TURBO_STREAMS_SECRET`) parameter.
+
+### Whispering and Hotwire
+
+Turbo Streams signed stream names have the same format as pub/sub signed stream names. If they are also verified with the same secret (the default), a signed stream name rendered for Turbo Streams is accepted by the pub/sub channel, too. With [whispering](#whispering) enabled, a client can use it to publish messages to the stream, and Turbo would process them as if they were sent by your application (e.g., render arbitrary HTML for all the subscribers).
+
+To prevent this, follow these rules:
+
+- If you enable whispering for signed streams (`--streams_whisper`), you MUST use different secrets for pub/sub streams and Turbo Streams: provide `--turbo_streams_secret` (`ANYCABLE_TURBO_STREAMS_SECRET`) and use the corresponding values in your application. Make sure your application doesn't sign pub/sub streams with the Turbo secret.
+
+- Do not use public streams (`--public_streams` or `--public`) in production along with Turbo Streams or similar HTML-based channels: public streams require no signature at all and allow whispering by default, so a separate secret doesn't help. If you have to, disable whispering via the `--no_streams_whisper` (`ANYCABLE_NO_STREAMS_WHISPER=true`) option.
+
+- If you only use AnyCable signed streams for Turbo Streams and don't need direct pub/sub subscriptions at all, disable the pub/sub channel via the `--no_pubsub_channel` (`ANYCABLE_NO_PUBSUB_CHANNEL=true`) option.
+
+AnyCable prints a warning on boot if it detects one of the configurations above.

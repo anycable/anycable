@@ -95,7 +95,15 @@ This setting disables client authentication checks (so, anyone is allowed to con
 
 **--public_streams** (`ANYCABLE_PUBLIC_STREAMS=true`)
 
-Setting this value allows direct subscribing to streams using unsigned names (see more in the [signed streams docs](./signed_streams.md)).
+Setting this value allows direct subscribing to streams using unsigned names (see more in the [signed streams docs](./signed_streams.md)). **NOTE**: public streams allow [whispering](./signed_streams.md#whispering) by default, so any client can publish to any stream; do not use them in production along with Turbo Streams or similar HTML-based channels.
+
+**--no_pubsub_channel** (`ANYCABLE_NO_PUBSUB_CHANNEL=true`)
+
+Disables the pub/sub channel (`$pubsub`), so clients cannot subscribe to streams directly (neither via signed nor public stream names).
+
+**--no_streams_whisper** (`ANYCABLE_NO_STREAMS_WHISPER=true`)
+
+Disables whispering for all pub/sub streams, including public ones.
 
 **--public** (`ANYCABLE_PUBLIC=true`)
 

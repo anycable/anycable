@@ -2,6 +2,10 @@
 
 ## master
 
+- Add `--no_pubsub_channel` option to disable the pub/sub channel (`$pubsub`).
+
+- Add `--no_streams_whisper` option to disable whispering for all pub/sub streams, including public ones.
+
 ## 1.6.22 (2026-11-27)
 
 - Add `--http_broadcast_max_body_size` and `--api_max_body_size` to configure the request body limits introduced in 1.6.21 (default: 1MB) via CLI or env vars. ([@yenshirak][])

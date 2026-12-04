@@ -24,6 +24,7 @@ func TestConfig_ToToml(t *testing.T) {
 	assert.Contains(t, tomlStr, "secret = \"test-secret\"")
 	assert.Contains(t, tomlStr, "public = true")
 	assert.Contains(t, tomlStr, "# whisper = true")
+	assert.Contains(t, tomlStr, "# no_whisper = true")
 	assert.Contains(t, tomlStr, "pubsub_channel = \"test-channel\"")
 	assert.Contains(t, tomlStr, "turbo = true")
 	assert.Contains(t, tomlStr, "turbo_secret = \"turbo-secret\"")

@@ -158,7 +158,8 @@ func (c *Controller) VerifiedStream(identifier string) (*SubscribeRequest, strin
 func NewStreamsController(conf *Config, l *slog.Logger) *Controller {
 	key := conf.Secret
 	allowPublic := conf.Public
-	whispers := conf.Whisper
+	whispers := conf.Whisper && !conf.NoWhisper
+	publicWhispers := !conf.NoWhisper
 	presence := conf.Presence
 
 	resolver := func(identifier string) (*SubscribeRequest, error) {
@@ -174,7 +175,7 @@ func NewStreamsController(conf *Config, l *slog.Logger) *Controller {
 			return nil, errors.New("public streams are not allowed")
 		}
 
-		if whispers || publicStream {
+		if whispers || (publicWhispers && publicStream) {
 			request.whisper = true
 		}
 
