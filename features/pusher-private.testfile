@@ -4,40 +4,21 @@ launch :anycable,
 wait_tcp 8080
 
 require "json"
-require "openssl"
-
-def pusher_signature(app_key, secret, str)
-  digest = OpenSSL::Digest::SHA256.new
-  signature = OpenSSL::HMAC.hexdigest(digest, secret, str)
-  "#{app_key}:#{signature}"
-end
 
 scenario = [
   {
     client: {
       name: "publisher",
-      connection_options: {
-        headers: {
-          "x-request-id" => "2025.1234"
-        }
-      },
+      protocol: "Pusher",
       actions: [
         {
-          receive: {
-            "data>" => {
-              event: "pusher:connection_established"
-            }
-          }
+          pusher_connect: {}
         },
         {
-          send: {
-            data: {
-              event: "pusher:subscribe",
-              data: {
-                channel: "private-test",
-                auth: pusher_signature("ballard", "oaugc1", "2025.1234:private-test")
-              }
-            }
+          pusher_subscribe: {
+            channel: "private-test",
+            key: "ballard",
+            secret: "oaugc1"
           }
         },
         {
@@ -67,28 +48,16 @@ scenario = [
   {
     client: {
       name: "subscriber",
-      connection_options: {
-        headers: {
-          "x-request-id" => "2025.4343"
-        }
-      },
+      protocol: "Pusher",
       actions: [
         {
-          receive: {
-            "data>" => {
-              event: "pusher:connection_established"
-            }
-          }
+          pusher_connect: {}
         },
         {
-          send: {
-            data: {
-              event: "pusher:subscribe",
-              data: {
-                channel: "private-test",
-                auth: pusher_signature("ballard", "oaugc1", "2025.4343:private-test")
-              }
-            }
+          pusher_subscribe: {
+            channel: "private-test",
+            key: "ballard",
+            secret: "oaugc1"
           }
         },
         {
@@ -118,7 +87,7 @@ scenario = [
 ]
 
 TEST_COMMAND = <<~CMD
-  bundle exec wsdirector ws://localhost:8080/app/ballard -i #{scenario.to_json}
+  bundle exec wsdirector ws://localhost:8080/app/ballard -r #{File.join(__dir__, "pusher_protocol.rb")} -i #{scenario.to_json}
 CMD
 
 run :wsdirector, TEST_COMMAND

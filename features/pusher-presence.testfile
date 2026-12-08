@@ -14,41 +14,22 @@ pusher_client = Pusher::Client.new(
 )
 
 require "json"
-require "openssl"
-
-def pusher_signature(app_key, secret, str)
-  digest = OpenSSL::Digest::SHA256.new
-  signature = OpenSSL::HMAC.hexdigest(digest, secret, str)
-  "#{app_key}:#{signature}"
-end
 
 scenario = [
   {
     client: {
       name: "first",
-      connection_options: {
-        headers: {
-          "x-request-id" => "2025.123"
-        }
-      },
+      protocol: "Pusher",
       actions: [
         {
-          receive: {
-            "data>" => {
-              event: "pusher:connection_established"
-            }
-          }
+          pusher_connect: {}
         },
         {
-          send: {
-            data: {
-              event: "pusher:subscribe",
-              data: {
-                channel: "presence-test",
-                auth: pusher_signature("ballard", "oaugc1", "2025.123:presence-test:#{{user_id: "312", user_info: {name: "Vova"}}.to_json}"),
-                channel_data: {user_id: "312", user_info: {name: "Vova"}}.to_json
-              }
-            }
+          pusher_subscribe: {
+            channel: "presence-test",
+            key: "ballard",
+            secret: "oaugc1",
+            channel_data: {user_id: "312", user_info: {name: "Vova"}}.to_json
           }
         },
         {
@@ -83,32 +64,20 @@ scenario = [
   {
     client: {
       name: "second",
-      connection_options: {
-        headers: {
-          "x-request-id" => "2025.321"
-        }
-      },
+      protocol: "Pusher",
       actions: [
         {
           wait_all: {}
         },
         {
-          receive: {
-            "data>" => {
-              event: "pusher:connection_established"
-            }
-          }
+          pusher_connect: {}
         },
         {
-          send: {
-            data: {
-              event: "pusher:subscribe",
-              data: {
-                channel: "presence-test",
-                auth: pusher_signature("ballard", "oaugc1", "2025.321:presence-test:#{{user_id: "42", user_info: {name: "Lolo"}}.to_json}"),
-                channel_data: {user_id: "42", user_info: {name: "Lolo"}}.to_json
-              }
-            }
+          pusher_subscribe: {
+            channel: "presence-test",
+            key: "ballard",
+            secret: "oaugc1",
+            channel_data: {user_id: "42", user_info: {name: "Lolo"}}.to_json
           }
         },
         {
@@ -130,7 +99,7 @@ scenario = [
 ]
 
 TEST_COMMAND = <<~CMD
-  bundle exec wsdirector ws://localhost:8080/app/ballard -i #{scenario.to_json}
+  bundle exec wsdirector ws://localhost:8080/app/ballard -r #{File.join(__dir__, "pusher_protocol.rb")} -i #{scenario.to_json}
 CMD
 
 q = Queue.new
