@@ -317,6 +317,9 @@ func BuildSession(conn Connection, env *common.SessionEnv) *Session {
 	}
 }
 
+// Alphanumeric only, so session IDs never contain the restore token delimiter
+const sidAlphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
 // NewSession build a new Session struct from ws connetion and http request
 func NewSession(node *Node, conn Connection, url string, headers *map[string]string, uid string, opts ...SessionOption) *Session {
 	session := BuildSession(conn, common.NewSessionEnv(url, headers))
@@ -328,7 +331,7 @@ func NewSession(node *Node, conn Connection, url string, headers *map[string]str
 	session.sendNativePing = node.config.EnableNativePing
 
 	if uid == "" {
-		uid, _ = nanoid.Nanoid()
+		uid, _ = nanoid.Generate(sidAlphabet, 21)
 	}
 
 	session.uid = uid

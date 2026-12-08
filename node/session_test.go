@@ -388,7 +388,7 @@ func TestNewSessionID(t *testing.T) {
 		another := NewSession(node, mocks.NewMockConnection(), "/cable", nil, "")
 		defer another.Disconnect("test", ws.CloseNormalClosure)
 
-		assert.NotEmpty(t, session.GetID())
+		assert.Regexp(t, `\A[0-9a-zA-Z]{21}\z`, session.GetID())
 		assert.NotEqual(t, session.GetID(), another.GetID())
 	})
 
