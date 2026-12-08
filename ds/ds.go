@@ -237,7 +237,7 @@ func NewDSSession(n *node.Node, c *Config, w http.ResponseWriter, info *server.R
 		return nil, pollConn, fmt.Errorf("unsupported live mode: %s", sp.LiveMode)
 	}
 
-	session := node.NewSession(n, conn, info.URL, info.Headers, info.UID, sopts...)
+	session := node.NewSession(n, conn, info.URL, info.Headers, "", sopts...)
 	session.Log = session.Log.With("ds", sp.Path)
 
 	if c.SkipAuth {

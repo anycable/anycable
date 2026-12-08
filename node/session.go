@@ -19,6 +19,7 @@ import (
 	"github.com/anycable/anycable-go/metrics"
 	"github.com/anycable/anycable-go/utils"
 	"github.com/anycable/anycable-go/ws"
+	nanoid "github.com/matoous/go-nanoid"
 )
 
 // Executor handles incoming commands (messages)
@@ -320,6 +321,11 @@ func NewSession(node *Node, conn Connection, url string, headers *map[string]str
 	session.pingInterval = pingIntervalFromSeconds(node.config.PingInterval)
 	session.pingTimestampPrecision = node.config.PingTimestampPrecision
 	session.sendNativePing = node.config.EnableNativePing
+
+	if uid == "" {
+		uid, _ = nanoid.Nanoid()
+	}
+
 	session.uid = uid
 
 	ctx := node.log.With("sid", session.uid)

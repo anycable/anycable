@@ -602,7 +602,9 @@ func (r *Runner) defaultWebSocketHandler(n *node.Node, c *config.Config, l *slog
 		opts = append(opts, r.sessionOptionsFromProtocol(wsc.Subprotocol())...)
 		opts = append(opts, r.sessionOptionsFromParams(info)...)
 
-		session := node.NewSession(n, wrappedConn, info.URL, info.Headers, info.UID, opts...)
+		session := node.NewSession(n, wrappedConn, info.URL, info.Headers, "", opts...)
+		sessionCtx := session.Log.With("request_id", info.RequestID)
+		sessionCtx.Debug("WebSocket session established")
 
 		if session.AuthenticateOnConnect() {
 			_, err := n.Authenticate(session)
@@ -617,7 +619,10 @@ func (r *Runner) defaultWebSocketHandler(n *node.Node, c *config.Config, l *slog
 			return nil
 		})
 
-		return session.Serve(callback)
+		return session.Serve(func() {
+			sessionCtx.Debug("WebSocket session completed")
+			callback()
+		})
 	}), nil
 }
 
@@ -675,9 +680,10 @@ func (r *Runner) pusherWebsocketHandler(n *node.Node, c *config.Config) http.Han
 			),
 		}
 
-		socket_id := pusher.GenerateSocketID(info.UID)
-
-		session := node.NewSession(n, wrappedConn, info.URL, info.Headers, socket_id, opts...)
+		// Pusher requires socket IDs in a specific format
+		session := node.NewSession(n, wrappedConn, info.URL, info.Headers, pusher.GenerateSocketID(), opts...)
+		sessionCtx := session.Log.With("request_id", info.RequestID)
+		sessionCtx.Debug("WebSocket session established")
 
 		// TODO: Support `pusher:signing` event?
 		sid := session.GetID()
@@ -690,7 +696,10 @@ func (r *Runner) pusherWebsocketHandler(n *node.Node, c *config.Config) http.Han
 			Sid:  sid,
 		})
 
-		return session.Serve(callback)
+		return session.Serve(func() {
+			sessionCtx.Debug("WebSocket session completed")
+			callback()
+		})
 	})
 }
 

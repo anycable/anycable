@@ -1,12 +1,10 @@
 package server
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
-
-	nanoid "github.com/matoous/go-nanoid"
 )
 
 const (
@@ -14,15 +12,15 @@ const (
 )
 
 type RequestInfo struct {
-	UID     string
-	URL     string
-	Headers *map[string]string
+	RequestID string
+	URL       string
+	Headers   *map[string]string
 
 	anycableHeaders map[string]string
 	params          map[string]string
 }
 
-func NewRequestInfo(r *http.Request, extractor HeadersExtractor) (*RequestInfo, error) {
+func NewRequestInfo(r *http.Request, extractor HeadersExtractor) *RequestInfo {
 	var headers map[string]string
 
 	if extractor == nil {
@@ -38,12 +36,6 @@ func NewRequestInfo(r *http.Request, extractor HeadersExtractor) (*RequestInfo, 
 		if strings.HasPrefix(strings.ToLower(k), "x-anycable-") {
 			anycableHeaders[strings.ToLower(k)] = v[len(v)-1]
 		}
-	}
-
-	uid, err := FetchUID(r)
-
-	if err != nil {
-		return nil, errors.New("failed to retrieve connection uid")
 	}
 
 	url := r.URL.String()
@@ -64,7 +56,7 @@ func NewRequestInfo(r *http.Request, extractor HeadersExtractor) (*RequestInfo, 
 		params[k] = v[len(v)-1]
 	}
 
-	return &RequestInfo{UID: uid, Headers: &headers, URL: url, params: params, anycableHeaders: anycableHeaders}, nil
+	return &RequestInfo{RequestID: FetchRequestID(r), Headers: &headers, URL: url, params: params, anycableHeaders: anycableHeaders}
 }
 
 func (i *RequestInfo) Param(key string) string {
@@ -83,32 +75,18 @@ func (i *RequestInfo) AnyCableHeader(key string) string {
 	return i.anycableHeaders[strings.ToLower(key)]
 }
 
-const maxRequestIDLength = 128
+// Printable ASCII identifiers (UUIDs, hex, base64, etc.) without quotes, spaces or HTML-sensitive characters
+var requestIDRx = regexp.MustCompile(`\A[A-Za-z0-9._:=+/-]{1,128}\z`)
 
-// FetchUID extracts uid from `X-Request-ID` header or generates a new one
-// (if the header is missing or its value is not a reasonable identifier)
-func FetchUID(r *http.Request) (string, error) {
+// FetchRequestID returns the `X-Request-ID` header value if it is a reasonable identifier
+// and an empty string otherwise
+func FetchRequestID(r *http.Request) string {
 	requestID := r.Header.Get("X-Request-ID")
-	if !validRequestID(requestID) {
-		return nanoid.Nanoid()
+	if !requestIDRx.MatchString(requestID) {
+		return ""
 	}
 
-	return requestID, nil
-}
-
-func validRequestID(val string) bool {
-	if val == "" || len(val) > maxRequestIDLength {
-		return false
-	}
-
-	for i := 0; i < len(val); i++ {
-		// Only printable non-space ASCII characters
-		if val[i] <= ' ' || val[i] > '~' {
-			return false
-		}
-	}
-
-	return true
+	return requestID
 }
 
 func parseCookies(value string, cookieFilter []string) string {

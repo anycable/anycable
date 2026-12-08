@@ -43,7 +43,7 @@ func NewSSESession(n *node.Node, c *Config, w http.ResponseWriter, r *http.Reque
 		opts = append(opts, node.WithPingIntervalSeconds(c.PingInterval))
 	}
 
-	session := node.NewSession(n, conn, info.URL, info.Headers, info.UID, opts...)
+	session := node.NewSession(n, conn, info.URL, info.Headers, "", opts...)
 	res, err := n.Authenticate(session)
 
 	if err != nil {

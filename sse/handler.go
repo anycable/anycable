@@ -64,18 +64,13 @@ func SSEHandler(n *node.Node, m metrics.Instrumenter, shutdownCtx context.Contex
 			return
 		}
 
-		info, err := server.NewRequestInfo(r, headersExtractor)
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-
-		sessionCtx := l.With("sid", info.UID).With("transport", "sse")
+		info := server.NewRequestInfo(r, headersExtractor)
+		reqCtx := l.With("transport", "sse", "request_id", info.RequestID)
 
 		subscribeCmds, err := subscribeCommandsFromRequest(r)
 
 		if err != nil {
-			sessionCtx.Error("failed to build subscribe command", "error", err)
+			reqCtx.Error("failed to build subscribe command", "error", err)
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -84,19 +79,21 @@ func SSEHandler(n *node.Node, m metrics.Instrumenter, shutdownCtx context.Contex
 		session, err := NewSSESession(n, config, w, r, info)
 
 		if err != nil {
-			sessionCtx.Error("failed to establish sesssion", "error", err)
+			reqCtx.Error("failed to establish sesssion", "error", err)
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 
 		if session == nil {
-			sessionCtx.Error("authentication failed")
+			reqCtx.Error("authentication failed")
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 
 		// Make sure we remove the session from the node when we're done (especially if we return earlier due to rejected subscription)
 		defer session.Disconnect("Closed", ws.CloseNormalClosure)
+
+		sessionCtx := session.Log.With("transport", "sse", "request_id", info.RequestID)
 
 		conn := session.UnderlyingConn().(*Connection)
 

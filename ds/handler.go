@@ -69,11 +69,7 @@ func DSHandler(n *node.Node, brk broker.Broker, st *streams.Controller, m metric
 			return
 		}
 
-		info, err := server.NewRequestInfo(r, headersExtractor)
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
+		info := server.NewRequestInfo(r, headersExtractor)
 
 		// Authenticate and init stream
 		stream, pollConn, err := NewDSSession(n, c, w, info, streamParams)
@@ -103,9 +99,11 @@ func DSHandler(n *node.Node, brk broker.Broker, st *streams.Controller, m metric
 			return
 		}
 
-		stream.Session.Log.Debug("session established", "mode", stream.Params.LiveMode, "offset", stream.Params.RawOffset)
+		sessionCtx := stream.Session.Log.With("request_id", info.RequestID)
+
+		sessionCtx.Debug("session established", "mode", stream.Params.LiveMode, "offset", stream.Params.RawOffset)
 		defer func() {
-			stream.Session.Log.Debug("session completed")
+			sessionCtx.Debug("session completed")
 			stream.Session.Disconnect("done", ws.CloseNormalClosure)
 		}()
 

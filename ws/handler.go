@@ -32,11 +32,7 @@ func WebsocketHandler(subprotocols []string, headersExtractor server.HeadersExtr
 			return
 		}
 
-		info, err := server.NewRequestInfo(r, headersExtractor)
-		if err != nil {
-			CloseWithReason(wsc, websocket.CloseAbnormalClosure, err.Error())
-			return
-		}
+		info := server.NewRequestInfo(r, headersExtractor)
 
 		wsc.SetReadLimit(config.MaxMessageSize)
 
@@ -44,23 +40,20 @@ func WebsocketHandler(subprotocols []string, headersExtractor server.HeadersExtr
 			wsc.EnableWriteCompression(true)
 		}
 
-		sessionCtx := l.With("sid", info.UID)
+		reqCtx := ctx.With("request_id", info.RequestID)
 
 		clientSubprotocol := r.Header.Get("Sec-Websocket-Protocol")
 
 		if wsc.Subprotocol() == "" && clientSubprotocol != "" {
-			sessionCtx.Debug("no subprotocol negotiated", "client", clientSubprotocol, "server", subprotocols)
+			reqCtx.Debug("no subprotocol negotiated", "client", clientSubprotocol, "server", subprotocols)
 		}
 
 		// Separate goroutine for better GC of caller's data.
 		go func() {
-			sessionCtx.Debug("WebSocket session established")
-			serr := sessionHandler(wsc, info, func() {
-				sessionCtx.Debug("WebSocket session completed")
-			})
+			serr := sessionHandler(wsc, info, func() {})
 
 			if serr != nil {
-				sessionCtx.Error("WebSocket session failed", "error", serr)
+				reqCtx.Error("WebSocket session failed", "error", serr)
 				return
 			}
 		}()

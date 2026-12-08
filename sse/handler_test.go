@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -134,14 +135,13 @@ func TestSSEHandler(t *testing.T) {
 		defer assertNoSessions(t, appNode)
 
 		controller.
-			On("Authenticate", mock.Anything, "sid-fail", mock.Anything).
+			On("Authenticate", mock.Anything, mock.Anything, testEnv("sid-fail")).
 			Return(&common.ConnectResult{
 				Status:        common.FAILURE,
 				Transmissions: []string{`{"type":"disconnect"}`},
 			}, nil)
 
-		req, _ := http.NewRequest("GET", "/?channel=room_1", nil)
-		req.Header.Set("X-Request-ID", "sid-fail")
+		req, _ := http.NewRequest("GET", "/?channel=room_1&tid=sid-fail", nil)
 
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -159,7 +159,7 @@ func TestSSEHandler(t *testing.T) {
 		defer assertNoSessions(t, appNode)
 
 		controller.
-			On("Authenticate", mock.Anything, "sid-gut", mock.Anything).
+			On("Authenticate", mock.Anything, mock.Anything, testEnv("sid-gut")).
 			Return(&common.ConnectResult{
 				Identifier:    "se2023",
 				Status:        common.SUCCESS,
@@ -167,15 +167,14 @@ func TestSSEHandler(t *testing.T) {
 			}, nil)
 
 		controller.
-			On("Subscribe", mock.Anything, "sid-gut", mock.Anything, "se2023", "chat_1").
+			On("Subscribe", mock.Anything, mock.Anything, testEnv("sid-gut"), "se2023", "chat_1").
 			Return(&common.CommandResult{
 				Status:        common.SUCCESS,
 				Transmissions: []string{`{"type":"confirm","identifier":"chat_1"}`},
 				Streams:       []string{"messages_1"},
 			}, nil)
 
-		req, _ := http.NewRequest("GET", "/?identifier=chat_1", nil)
-		req.Header.Set("X-Request-ID", "sid-gut")
+		req, _ := http.NewRequest("GET", "/?identifier=chat_1&tid=sid-gut", nil)
 
 		ctx_, release := context.WithTimeout(context.Background(), 2*time.Second)
 		defer release()
@@ -211,7 +210,7 @@ func TestSSEHandler(t *testing.T) {
 		defer assertNoSessions(t, appNode)
 
 		controller.
-			On("Authenticate", mock.Anything, "sid-turbo", mock.Anything).
+			On("Authenticate", mock.Anything, mock.Anything, testEnv("sid-turbo")).
 			Return(&common.ConnectResult{
 				Identifier:    "se2023",
 				Status:        common.SUCCESS,
@@ -221,15 +220,14 @@ func TestSSEHandler(t *testing.T) {
 		turbo_identifier := `{"channel":"Turbo::StreamsChannel","signed_stream_name":"chat_1"}`
 
 		controller.
-			On("Subscribe", mock.Anything, "sid-turbo", mock.Anything, "se2023", turbo_identifier).
+			On("Subscribe", mock.Anything, mock.Anything, testEnv("sid-turbo"), "se2023", turbo_identifier).
 			Return(&common.CommandResult{
 				Status:        common.SUCCESS,
 				Transmissions: []string{`{"type":"confirm","identifier":"turbo_1"}`},
 				Streams:       []string{"chat_1"},
 			}, nil)
 
-		req, _ := http.NewRequest("GET", "/?turbo_signed_stream_name=chat_1", nil)
-		req.Header.Set("X-Request-ID", "sid-turbo")
+		req, _ := http.NewRequest("GET", "/?turbo_signed_stream_name=chat_1&tid=sid-turbo", nil)
 
 		ctx_, release := context.WithTimeout(context.Background(), 2*time.Second)
 		defer release()
@@ -259,7 +257,7 @@ func TestSSEHandler(t *testing.T) {
 		defer assertNoSessions(t, appNode)
 
 		controller.
-			On("Authenticate", mock.Anything, "sid-public-stream", mock.Anything).
+			On("Authenticate", mock.Anything, mock.Anything, testEnv("sid-public-stream")).
 			Return(&common.ConnectResult{
 				Identifier:    "se2024",
 				Status:        common.SUCCESS,
@@ -269,15 +267,14 @@ func TestSSEHandler(t *testing.T) {
 		identifier := `{"channel":"$pubsub","stream_name":"chat_1"}`
 
 		controller.
-			On("Subscribe", mock.Anything, "sid-public-stream", mock.Anything, "se2024", identifier).
+			On("Subscribe", mock.Anything, mock.Anything, testEnv("sid-public-stream"), "se2024", identifier).
 			Return(&common.CommandResult{
 				Status:        common.SUCCESS,
 				Transmissions: []string{`{"type":"confirm","identifier":"chat_1"}`},
 				Streams:       []string{"chat_1"},
 			}, nil)
 
-		req, _ := http.NewRequest("GET", "/?stream=chat_1", nil)
-		req.Header.Set("X-Request-ID", "sid-public-stream")
+		req, _ := http.NewRequest("GET", "/?stream=chat_1&tid=sid-public-stream", nil)
 
 		ctx_, release := context.WithTimeout(context.Background(), 2*time.Second)
 		defer release()
@@ -307,7 +304,7 @@ func TestSSEHandler(t *testing.T) {
 		defer assertNoSessions(t, appNode)
 
 		controller.
-			On("Authenticate", mock.Anything, "sid-signed-stream", mock.Anything).
+			On("Authenticate", mock.Anything, mock.Anything, testEnv("sid-signed-stream")).
 			Return(&common.ConnectResult{
 				Identifier:    "se2024",
 				Status:        common.SUCCESS,
@@ -317,15 +314,14 @@ func TestSSEHandler(t *testing.T) {
 		identifier := `{"channel":"$pubsub","signed_stream_name":"secretto"}`
 
 		controller.
-			On("Subscribe", mock.Anything, "sid-signed-stream", mock.Anything, "se2024", identifier).
+			On("Subscribe", mock.Anything, mock.Anything, testEnv("sid-signed-stream"), "se2024", identifier).
 			Return(&common.CommandResult{
 				Status:        common.SUCCESS,
 				Transmissions: []string{`{"type":"confirm","identifier":"secret_chat_1"}`},
 				Streams:       []string{"chat_1"},
 			}, nil)
 
-		req, _ := http.NewRequest("GET", "/?signed_stream=secretto", nil)
-		req.Header.Set("X-Request-ID", "sid-signed-stream")
+		req, _ := http.NewRequest("GET", "/?signed_stream=secretto&tid=sid-signed-stream", nil)
 
 		ctx_, release := context.WithTimeout(context.Background(), 2*time.Second)
 		defer release()
@@ -355,7 +351,7 @@ func TestSSEHandler(t *testing.T) {
 		defer assertNoSessions(t, appNode)
 
 		controller.
-			On("Authenticate", mock.Anything, "sid-reject", mock.Anything).
+			On("Authenticate", mock.Anything, mock.Anything, testEnv("sid-reject")).
 			Return(&common.ConnectResult{
 				Identifier:    "se2034",
 				Status:        common.SUCCESS,
@@ -363,14 +359,13 @@ func TestSSEHandler(t *testing.T) {
 			}, nil)
 
 		controller.
-			On("Subscribe", mock.Anything, "sid-reject", mock.Anything, "se2034", `{"channel":"room_1"}`).
+			On("Subscribe", mock.Anything, mock.Anything, testEnv("sid-reject"), "se2034", `{"channel":"room_1"}`).
 			Return(&common.CommandResult{
 				Status:        common.FAILURE,
 				Transmissions: []string{`{"type":"reject","identifier":"room_1"}`},
 			}, nil)
 
-		req, _ := http.NewRequest("GET", "/?channel=room_1", nil)
-		req.Header.Set("X-Request-ID", "sid-reject")
+		req, _ := http.NewRequest("GET", "/?channel=room_1&tid=sid-reject", nil)
 
 		ctx_, release := context.WithTimeout(context.Background(), 2*time.Second)
 		defer release()
@@ -387,7 +382,7 @@ func TestSSEHandler(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, w.Code)
 		assert.Empty(t, w.Body.String())
 
-		controller.AssertCalled(t, "Subscribe", mock.Anything, "sid-reject", mock.Anything, "se2034", `{"channel":"room_1"}`)
+		controller.AssertCalled(t, "Subscribe", mock.Anything, mock.Anything, testEnv("sid-reject"), "se2034", `{"channel":"room_1"}`)
 	})
 
 	t.Run("GET request without channel or identifier", func(t *testing.T) {
@@ -404,7 +399,7 @@ func TestSSEHandler(t *testing.T) {
 		defer assertNoSessions(t, appNode)
 
 		controller.
-			On("Authenticate", mock.Anything, "sid-gut-raw", mock.Anything).
+			On("Authenticate", mock.Anything, mock.Anything, testEnv("sid-gut-raw")).
 			Return(&common.ConnectResult{
 				Identifier:    "se2023",
 				Status:        common.SUCCESS,
@@ -412,15 +407,14 @@ func TestSSEHandler(t *testing.T) {
 			}, nil)
 
 		controller.
-			On("Subscribe", mock.Anything, "sid-gut-raw", mock.Anything, "se2023", "chat_1").
+			On("Subscribe", mock.Anything, mock.Anything, testEnv("sid-gut-raw"), "se2023", "chat_1").
 			Return(&common.CommandResult{
 				Status:        common.SUCCESS,
 				Transmissions: []string{`{"type":"confirm","identifier":"chat_1"}`},
 				Streams:       []string{"messages_1"},
 			}, nil)
 
-		req, _ := http.NewRequest("GET", "/?identifier=chat_1&raw=t", nil)
-		req.Header.Set("X-Request-ID", "sid-gut-raw")
+		req, _ := http.NewRequest("GET", "/?identifier=chat_1&raw=t&tid=sid-gut-raw", nil)
 
 		ctx_, release := context.WithTimeout(context.Background(), 2*time.Second)
 		defer release()
@@ -451,7 +445,7 @@ func TestSSEHandler(t *testing.T) {
 		defer assertNoSessions(t, appNode)
 
 		controller.
-			On("Authenticate", mock.Anything, "sid-gut-raw-ping", mock.Anything).
+			On("Authenticate", mock.Anything, mock.Anything, testEnv("sid-gut-raw-ping")).
 			Return(&common.ConnectResult{
 				Identifier:    "se2023",
 				Status:        common.SUCCESS,
@@ -459,7 +453,7 @@ func TestSSEHandler(t *testing.T) {
 			}, nil)
 
 		controller.
-			On("Subscribe", mock.Anything, "sid-gut-raw-ping", mock.Anything, "se2023", "chat_1").
+			On("Subscribe", mock.Anything, mock.Anything, testEnv("sid-gut-raw-ping"), "se2023", "chat_1").
 			Return(&common.CommandResult{
 				Status:        common.SUCCESS,
 				Transmissions: []string{`{"type":"confirm","identifier":"chat_1"}`},
@@ -471,8 +465,7 @@ func TestSSEHandler(t *testing.T) {
 
 		pingHandler := SSEHandler(appNode, nil, context.Background(), headersExtractor, &pingConf, slog.Default())
 
-		req, _ := http.NewRequest("GET", "/?identifier=chat_1&raw=t", nil)
-		req.Header.Set("X-Request-ID", "sid-gut-raw-ping")
+		req, _ := http.NewRequest("GET", "/?identifier=chat_1&raw=t&tid=sid-gut-raw-ping", nil)
 
 		// The node's ping interval is 3s, so the first ping would arrive in 1.5-4.5s if the custom interval wasn't applied
 		ctx_, release := context.WithTimeout(context.Background(), 2*time.Second)
@@ -499,7 +492,7 @@ func TestSSEHandler(t *testing.T) {
 		defer assertNoSessions(t, appNode)
 
 		controller.
-			On("Authenticate", mock.Anything, "sid-gut-comment-ping", mock.Anything).
+			On("Authenticate", mock.Anything, mock.Anything, testEnv("sid-gut-comment-ping")).
 			Return(&common.ConnectResult{
 				Identifier:    "se2023",
 				Status:        common.SUCCESS,
@@ -507,7 +500,7 @@ func TestSSEHandler(t *testing.T) {
 			}, nil)
 
 		controller.
-			On("Subscribe", mock.Anything, "sid-gut-comment-ping", mock.Anything, "se2023", "chat_1").
+			On("Subscribe", mock.Anything, mock.Anything, testEnv("sid-gut-comment-ping"), "se2023", "chat_1").
 			Return(&common.CommandResult{
 				Status:        common.SUCCESS,
 				Transmissions: []string{`{"type":"confirm","identifier":"chat_1"}`},
@@ -520,8 +513,7 @@ func TestSSEHandler(t *testing.T) {
 
 		pingHandler := SSEHandler(appNode, nil, context.Background(), headersExtractor, &pingConf, slog.Default())
 
-		req, _ := http.NewRequest("GET", "/?identifier=chat_1", nil)
-		req.Header.Set("X-Request-ID", "sid-gut-comment-ping")
+		req, _ := http.NewRequest("GET", "/?identifier=chat_1&tid=sid-gut-comment-ping", nil)
 
 		// The node's ping interval is 3s, so the first ping would arrive in 1.5-4.5s if the custom interval wasn't applied
 		ctx_, release := context.WithTimeout(context.Background(), 2*time.Second)
@@ -557,15 +549,14 @@ func TestSSEHandler(t *testing.T) {
 		defer assertNoSessions(t, appNode)
 
 		controller.
-			On("Authenticate", mock.Anything, "sid-post-no-op", mock.Anything).
+			On("Authenticate", mock.Anything, mock.Anything, testEnv("sid-post-no-op")).
 			Return(&common.ConnectResult{
 				Identifier:    "se2023-09-06",
 				Status:        common.SUCCESS,
 				Transmissions: []string{`{"type":"welcome"}`},
 			}, nil)
 
-		req, _ := http.NewRequest("POST", "/", nil)
-		req.Header.Set("X-Request-ID", "sid-post-no-op")
+		req, _ := http.NewRequest("POST", "/?tid=sid-post-no-op", nil)
 
 		ctx_, release := context.WithTimeout(context.Background(), 2*time.Second)
 		defer release()
@@ -601,7 +592,7 @@ func TestSSEHandler(t *testing.T) {
 		defer assertNoSessions(t, appNode)
 
 		controller.
-			On("Authenticate", mock.Anything, "sid-post", mock.Anything).
+			On("Authenticate", mock.Anything, mock.Anything, testEnv("sid-post")).
 			Return(&common.ConnectResult{
 				Identifier:    "se2023-09-06",
 				Status:        common.SUCCESS,
@@ -609,7 +600,7 @@ func TestSSEHandler(t *testing.T) {
 			}, nil)
 
 		controller.
-			On("Subscribe", mock.Anything, "sid-post", mock.Anything, "se2023-09-06", "chat_1").
+			On("Subscribe", mock.Anything, mock.Anything, testEnv("sid-post"), "se2023-09-06", "chat_1").
 			Return(&common.CommandResult{
 				Status:        common.SUCCESS,
 				Transmissions: []string{`{"type":"confirm","identifier":"chat_1"}`},
@@ -617,15 +608,14 @@ func TestSSEHandler(t *testing.T) {
 			}, nil)
 
 		controller.
-			On("Subscribe", mock.Anything, "sid-post", mock.Anything, "se2023-09-06", "presence_1").
+			On("Subscribe", mock.Anything, mock.Anything, testEnv("sid-post"), "se2023-09-06", "presence_1").
 			Return(&common.CommandResult{
 				Status:        common.SUCCESS,
 				Transmissions: []string{`{"type":"confirm","identifier":"presence_1"}`},
 				Streams:       []string{"presence_1"},
 			}, nil)
 
-		req, _ := http.NewRequest("POST", "/", nil)
-		req.Header.Set("X-Request-ID", "sid-post")
+		req, _ := http.NewRequest("POST", "/?tid=sid-post", nil)
 		req.Body = io.NopCloser(
 			strings.NewReader("{\"command\":\"subscribe\",\"identifier\":\"chat_1\"}\n{\"command\":\"subscribe\",\"identifier\":\"presence_1\"}"),
 		)
@@ -717,4 +707,12 @@ func buildNode() (*node.Node, *mocks.Controller) {
 	n.SetBroker(broker.NewLegacyBroker(pubsub.NewLegacySubscriber(n)))
 	n.SetDisconnector(&immediateDisconnector{n})
 	return n, controller
+}
+
+// testEnv matches a session by the test-specific `tid` query parameter
+func testEnv(tid string) interface{} {
+	return mock.MatchedBy(func(env *common.SessionEnv) bool {
+		u, err := url.Parse(env.URL)
+		return err == nil && u.Query().Get("tid") == tid
+	})
 }

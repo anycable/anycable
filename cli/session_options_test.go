@@ -8,7 +8,6 @@ import (
 
 	"github.com/anycable/anycable-go/server"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestSessionOptionsFromParamsPingInterval(t *testing.T) {
@@ -35,8 +34,7 @@ func TestSessionOptionsFromParamsPingInterval(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.val, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/cable?pi="+tt.val, nil)
-			info, err := server.NewRequestInfo(req, nil)
-			require.NoError(t, err)
+			info := server.NewRequestInfo(req, nil)
 
 			opts := r.sessionOptionsFromParams(info)
 

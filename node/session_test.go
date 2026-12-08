@@ -355,6 +355,28 @@ func TestNewSessionPingIntervalOverflow(t *testing.T) {
 	})
 }
 
+func TestNewSessionID(t *testing.T) {
+	node := NewMockNode()
+
+	t.Run("generates id when not provided", func(t *testing.T) {
+		session := NewSession(node, mocks.NewMockConnection(), "/cable", nil, "")
+		defer session.Disconnect("test", ws.CloseNormalClosure)
+
+		another := NewSession(node, mocks.NewMockConnection(), "/cable", nil, "")
+		defer another.Disconnect("test", ws.CloseNormalClosure)
+
+		assert.NotEmpty(t, session.GetID())
+		assert.NotEqual(t, session.GetID(), another.GetID())
+	})
+
+	t.Run("uses provided id", func(t *testing.T) {
+		session := NewSession(node, mocks.NewMockConnection(), "/cable", nil, "1700000000.424242")
+		defer session.Disconnect("test", ws.CloseNormalClosure)
+
+		assert.Equal(t, "1700000000.424242", session.GetID())
+	})
+}
+
 func TestPingIntervalFromSeconds(t *testing.T) {
 	assert.Equal(t, time.Duration(0), pingIntervalFromSeconds(0))
 	assert.Equal(t, time.Duration(0), pingIntervalFromSeconds(-1))

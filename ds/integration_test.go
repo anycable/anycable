@@ -180,18 +180,20 @@ func TestDSIntegration_Authenticate(t *testing.T) {
 	controller.ExpectedCalls = []*mock.Call{}
 	controller.On("Shutdown").Return(nil)
 	controller.
-		On("Authenticate", mock.Anything, "sid-fail", mock.Anything).
+		On("Authenticate", mock.Anything, mock.Anything, mock.Anything).
 		Return(&common.ConnectResult{
 			Status:        common.FAILURE,
 			Transmissions: []string{`{"type":"disconnect"}`},
-		}, nil)
+		}, nil).
+		Once()
 	controller.
-		On("Authenticate", mock.Anything, "sid-pass", mock.Anything).
+		On("Authenticate", mock.Anything, mock.Anything, mock.Anything).
 		Return(&common.ConnectResult{
 			Identifier:    "ds2026",
 			Status:        common.SUCCESS,
 			Transmissions: []string{`{"type":"welcome"}`},
-		}, nil)
+		}, nil).
+		Once()
 
 	defer ts.Close()
 	defer n.Shutdown(ctx) // nolint: errcheck
@@ -201,10 +203,7 @@ func TestDSIntegration_Authenticate(t *testing.T) {
 	)
 	stream := client.Stream("/ds/test-stream")
 
-	_, err := stream.Head(ctx,
-		durablestreams.WithHeadHeaders(map[string]string{
-			"x-request-id": "sid-fail",
-		}))
+	_, err := stream.Head(ctx)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "401")
 
@@ -212,10 +211,7 @@ func TestDSIntegration_Authenticate(t *testing.T) {
 		durablestreams.WithBaseURL(ts.URL),
 	)
 	stream = client.Stream("/ds/test-stream")
-	_, err = stream.Head(ctx,
-		durablestreams.WithHeadHeaders(map[string]string{
-			"x-request-id": "sid-pass",
-		}))
+	_, err = stream.Head(ctx)
 	require.NoError(t, err)
 }
 
