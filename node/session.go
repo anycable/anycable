@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	crand "crypto/rand"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -174,6 +176,8 @@ type Session struct {
 	resumeInterval   time.Duration
 
 	prevSid string
+	// A secret required to restore this session (along with its ID); immutable
+	restoreToken string
 
 	connected atomic.Bool
 
@@ -307,6 +311,7 @@ func BuildSession(conn Connection, env *common.SessionEnv) *Session {
 		closeCancel:   cancel,
 		closed:        false,
 		timers:        &SessionTimers{},
+		restoreToken:  crand.Text(),
 		// Use JSON by default
 		encoder: encoders.JSON{},
 	}
@@ -637,6 +642,21 @@ type cacheEntry struct {
 	ChannelsState   map[string]map[string]string `json:"istate"`
 	Disconnectable  bool                         `json:"disc,omitempty"`
 	Unrecoverable   bool                         `json:"unrec,omitempty"`
+	RestoreToken    string                       `json:"tok,omitempty"`
+}
+
+func decodeCacheEntry(cached []byte) (*cacheEntry, error) {
+	var entry cacheEntry
+
+	if err := json.Unmarshal(cached, &entry); err != nil {
+		return nil, err
+	}
+
+	return &entry, nil
+}
+
+func (e *cacheEntry) verifyRestoreToken(token string) bool {
+	return e.RestoreToken != "" && subtle.ConstantTimeCompare([]byte(e.RestoreToken), []byte(token)) == 1
 }
 
 func (s *Session) ToCacheEntry() ([]byte, error) {
@@ -650,20 +670,23 @@ func (s *Session) ToCacheEntry() ([]byte, error) {
 		ChannelsState:   *s.env.ChannelStates,
 		Disconnectable:  s.disconnectInterest,
 		Unrecoverable:   s.unrecoverable.Load(),
+		RestoreToken:    s.restoreToken,
 	}
 
 	return json.Marshal(&entry)
 }
 
 func (s *Session) RestoreFromCache(cached []byte) error {
-	var entry cacheEntry
-
-	err := json.Unmarshal(cached, &entry)
+	entry, err := decodeCacheEntry(cached)
 
 	if err != nil {
 		return err
 	}
 
+	return s.restoreFromCacheEntry(entry)
+}
+
+func (s *Session) restoreFromCacheEntry(entry *cacheEntry) error {
 	s.smu.Lock()
 	defer s.smu.Unlock()
 

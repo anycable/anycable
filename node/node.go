@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -434,9 +435,15 @@ func (n *Node) Authenticated(s *Session, ids string) {
 
 func (n *Node) TryRestoreSession(s *Session) (restored bool) {
 	sid := s.GetID()
-	prev_sid := s.PrevSid()
 
-	if prev_sid == "" {
+	if s.PrevSid() == "" {
+		return false
+	}
+
+	prev_sid, token, ok := strings.CutLast(s.PrevSid(), "--")
+
+	if !ok {
+		s.Log.Debug("invalid session restore credentials")
 		return false
 	}
 
@@ -457,7 +464,27 @@ func (n *Node) TryRestoreSession(s *Session) (restored bool) {
 		return false
 	}
 
-	err = s.RestoreFromCache(cached_session)
+	entry, err := decodeCacheEntry(cached_session)
+
+	if err != nil {
+		s.Log.Error("failed to decode session cache", "old_sid", prev_sid, "error", err)
+		return false
+	}
+
+	if !entry.verifyRestoreToken(token) {
+		s.Log.Debug("session restore token mismatch", "old_sid", prev_sid)
+		return false
+	}
+
+	// Restore tokens are single-use
+	err = n.broker.DeleteSession(prev_sid)
+
+	if err != nil {
+		s.Log.Error("failed to delete restored session cache", "old_sid", prev_sid, "error", err)
+		return false
+	}
+
+	err = s.restoreFromCacheEntry(entry)
 
 	if err != nil {
 		s.Log.Error("failed to restore session from cache", "old_sid", prev_sid, "error", err)

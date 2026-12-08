@@ -168,7 +168,9 @@ func sharedIntegrationRestore(t *testing.T, node *Node, controller *mocks.Contro
 
 	prev_session.Disconnect("normal", ws.CloseNormalClosure)
 
-	session := NewMockSessionWithEnv("s21", node, fmt.Sprintf("ws://test.anycable.io/cable?sid=%s", sid), nil, WithKeepaliveIntervals(500*time.Millisecond, 0), WithPrevSID(sid))
+	restoreSid := sid + "--" + prev_session.restoreToken
+
+	session := NewMockSessionWithEnv("s21", node, fmt.Sprintf("ws://test.anycable.io/cable?sid=%s", restoreSid), nil, WithKeepaliveIntervals(500*time.Millisecond, 0), WithPrevSID(restoreSid))
 
 	_, err = node.Authenticate(session)
 	require.NoError(t, err)
@@ -217,7 +219,7 @@ func sharedIntegrationRestore(t *testing.T, node *Node, controller *mocks.Contro
 		requireReceive(t, session, "locale:it")
 	})
 
-	t.Run("Not restored when cache expired", func(t *testing.T) {
+	t.Run("Not restored twice", func(t *testing.T) {
 		controller.
 			On("Authenticate", mock.Anything, "s42", mock.Anything).
 			Return(&common.ConnectResult{
@@ -226,9 +228,7 @@ func sharedIntegrationRestore(t *testing.T, node *Node, controller *mocks.Contro
 				Transmissions: []string{`{"type":"welcome","restored":false}`},
 			}, nil)
 
-		new_session := NewMockSessionWithEnv("s42", node, fmt.Sprintf("ws://test.anycable.io/cable?sid=%s", sid), nil, WithKeepaliveIntervals(500*time.Millisecond, 0), WithPrevSID(sid))
-
-		time.Sleep(4 * time.Second)
+		new_session := NewMockSessionWithEnv("s42", node, fmt.Sprintf("ws://test.anycable.io/cable?sid=%s", restoreSid), nil, WithKeepaliveIntervals(500*time.Millisecond, 0), WithPrevSID(restoreSid))
 
 		_, err = node.Authenticate(new_session)
 		require.NoError(t, err)

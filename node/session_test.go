@@ -191,6 +191,29 @@ func TestCacheEntry(t *testing.T) {
 	assert.True(t, new_session.IsDisconnectable())
 }
 
+func TestCacheEntryRestoreToken(t *testing.T) {
+	session := BuildSession(nil, common.NewSessionEnv("/cable", nil))
+	another := BuildSession(nil, common.NewSessionEnv("/cable", nil))
+
+	require.Len(t, session.restoreToken, 26)
+	require.NotEqual(t, session.restoreToken, another.restoreToken)
+
+	cached, err := session.ToCacheEntry()
+	require.NoError(t, err)
+
+	entry, err := decodeCacheEntry(cached)
+	require.NoError(t, err)
+
+	assert.True(t, entry.verifyRestoreToken(session.restoreToken))
+	assert.False(t, entry.verifyRestoreToken(another.restoreToken))
+	assert.False(t, entry.verifyRestoreToken(""))
+
+	// Entries without tokens (e.g., cached before tokens were introduced) are not restorable
+	legacy, err := decodeCacheEntry([]byte(`{"ids":"plastilin"}`))
+	require.NoError(t, err)
+	assert.False(t, legacy.verifyRestoreToken(""))
+}
+
 func TestCacheEntryEmptySession(t *testing.T) {
 	session := Session{}
 	session.subscriptions = NewSubscriptionState()

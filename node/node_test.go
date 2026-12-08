@@ -971,12 +971,18 @@ func TestRestoreSession(t *testing.T) {
 		On("Subscribe", mock.Anything).
 		Return(func(name string) string { return name })
 
-	session := NewMockSession("214", node, WithKeepaliveIntervals(500*time.Millisecond, 500*time.Millisecond), WithPrevSID("114"))
+	broker.
+		On("DeleteSession", "114").
+		Return(nil)
+
+	session := NewMockSession("214", node, WithKeepaliveIntervals(500*time.Millisecond, 500*time.Millisecond), WithPrevSID("114"+"--"+prev_session.restoreToken))
 
 	t.Run("Successful restore via header", func(t *testing.T) {
 		res, err := node.Authenticate(session)
 		require.NoError(t, err)
 		assert.Equal(t, common.SUCCESS, res.Status)
+
+		broker.AssertCalled(t, "DeleteSession", "114")
 
 		assert.Contains(t, session.subscriptions.StreamsFor("fruits_channel"), "arancia")
 		assert.Contains(t, session.subscriptions.StreamsFor("fruits_channel"), "limoni")
@@ -1042,6 +1048,52 @@ func TestRestoreSession(t *testing.T) {
 	})
 }
 
+func TestRestoreSessionWithToken(t *testing.T) {
+	node := NewMockNode()
+
+	bconf := broker.NewConfig()
+	br := broker.NewMemoryBroker(pubsub.NewLegacySubscriber(node), node, &bconf)
+	node.SetBroker(br)
+	require.NoError(t, br.Start(nil))
+	defer br.Shutdown(context.Background()) // nolint:errcheck
+
+	go node.hub.Run()
+	defer node.hub.Shutdown()
+
+	authenticate := func(sid string, opts ...SessionOption) (*Session, string) {
+		opts = append(opts, WithKeepaliveIntervals(time.Minute, time.Minute))
+		session := NewMockSessionWithEnv(sid, node, "/cable", &map[string]string{"id": "user-114"}, opts...)
+		session.broker = br
+
+		res, err := node.Authenticate(session)
+		require.NoError(t, err)
+		require.Equal(t, common.SUCCESS, res.Status)
+
+		welcome, err := session.conn.Read()
+		require.NoError(t, err)
+
+		return session, string(welcome)
+	}
+
+	prev, _ := authenticate("114")
+
+	for _, prevSid := range []string{"114", "114--wrong", "114--"} {
+		_, welcome := authenticate("214", WithPrevSID(prevSid))
+		assert.Equalf(t, "welcome", welcome, "Session must not be restored from %s: %s", prevSid, welcome)
+	}
+
+	// Failed attempts must not drop the cache
+	restored, welcome := authenticate("314", WithPrevSID("114--"+prev.restoreToken))
+	assert.Contains(t, welcome, `"restored":true`)
+
+	_, welcome = authenticate("414", WithPrevSID("114--"+prev.restoreToken))
+	assert.Equalf(t, "welcome", welcome, "Session must be restored only once: %s", welcome)
+
+	// Restored session is cached with its own token
+	_, welcome = authenticate("514", WithPrevSID("314--"+restored.restoreToken))
+	assert.Contains(t, welcome, `"restored":true`)
+}
+
 func TestRestoreSessionAfterRemoteDisconnect(t *testing.T) {
 	node := NewMockNode()
 
@@ -1073,7 +1125,7 @@ func TestRestoreSessionAfterRemoteDisconnect(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, cached)
 
-	session := NewMockSessionWithEnv("214", node, "/cable", &map[string]string{"id": "user-114"}, WithKeepaliveIntervals(time.Minute, time.Minute), WithPrevSID("114"))
+	session := NewMockSessionWithEnv("214", node, "/cable", &map[string]string{"id": "user-114"}, WithKeepaliveIntervals(time.Minute, time.Minute), WithPrevSID("114--"+prev.restoreToken))
 	session.broker = br
 
 	res, err = node.Authenticate(session)
