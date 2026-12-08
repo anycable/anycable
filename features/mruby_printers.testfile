@@ -1,3 +1,5 @@
+return if ENV["MRUBY_GO"] == "false"
+
 launch :rpc, "bundle exec anyt --only-rpc"
 wait_tcp 50051
 

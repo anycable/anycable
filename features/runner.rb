@@ -73,7 +73,10 @@ class BenchRunner
     process.detach = true
 
     processes[name] = process
-    process.start
+
+    Bundler.with_original_env do
+      process.start
+    end
   end
 
   def run(name, cmd, env: {}, clean_env: false, timeout: RUN_TIMEOUT)
@@ -97,7 +100,9 @@ class BenchRunner
     processes[name] = process
     pipes[name] = {r: r, w: w}
 
-    process.start
+    Bundler.with_original_env do
+      process.start
+    end
 
     w.close
 
