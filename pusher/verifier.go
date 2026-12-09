@@ -34,6 +34,10 @@ func (v *Verifier) VerifyUser(socket string, user_info string, signature string)
 }
 
 func (v *Verifier) verifyString(input string, signature string) bool {
+	if v.key == "" {
+		return false
+	}
+
 	h := hmac.New(sha256.New, []byte(v.key))
 	h.Write([]byte(input))
 	calculated_signature := hex.EncodeToString(h.Sum(nil))
@@ -44,6 +48,10 @@ func (v *Verifier) verifyString(input string, signature string) bool {
 }
 
 func (v *Verifier) Verify(input string, signature string) bool {
+	if v.key == "" {
+		return false
+	}
+
 	h := hmac.New(sha256.New, []byte(v.key))
 	h.Write([]byte(input))
 	calculated_signature := hex.EncodeToString(h.Sum(nil))

@@ -41,3 +41,13 @@ func TestVerifyUser(t *testing.T) {
 	assert.False(t, v.VerifyUser("1234.4321", "{\"id\":\"12345\"}", "278d425bdf160c739803:4708d583dada6a56435fb8bc611c77c359a31eebde13337c16ab43aa6de336ba"))
 	assert.False(t, v.VerifyUser("1234.1234", "{\"user_id\":\"12345\"}", "278d425bdf160c739803:4708d583dada6a56435fb8bc611c77c359a31eebde13337c16ab43aa6de336ba"))
 }
+
+func TestVerifyEmptySecret(t *testing.T) {
+	v := NewVerifier("278d425bdf160c739803", "")
+
+	// Signatures below are valid HMAC-SHA256 signatures computed with an empty key
+	assert.False(t, v.VerifyChannel("1234.1234", "private-foobar", "278d425bdf160c739803:"+v.Sign("1234.1234:private-foobar")))
+	assert.False(t, v.VerifyPresenceChannel("1234.1234", "presence-foobar", "{\"user_id\":\"10\"}", "278d425bdf160c739803:"+v.Sign("1234.1234:presence-foobar:{\"user_id\":\"10\"}")))
+	assert.False(t, v.VerifyUser("1234.1234", "{\"id\":\"12345\"}", "278d425bdf160c739803:"+v.Sign("1234.1234::user::{\"id\":\"12345\"}")))
+	assert.False(t, v.Verify("POST\n/events\nauth_key=278d425bdf160c739803", v.Sign("POST\n/events\nauth_key=278d425bdf160c739803")))
+}
