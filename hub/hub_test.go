@@ -438,6 +438,24 @@ func TestBroadcastMessage(t *testing.T) {
 		assert.Nil(t, msg)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "hasn't received any messages")
+
+		// With recovery token
+		hub.BroadcastMessage(&common.StreamMessage{
+			Stream: "test",
+			Data:   "\"cha\"",
+			Meta: &common.StreamMessageMetadata{
+				ExcludeSocket: "123--secretto-tokeno",
+			},
+		})
+
+		msg, err = session.Read()
+		assert.Nil(t, msg)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "hasn't received any messages")
+
+		msg, err = session2.Read()
+		assert.Nil(t, err)
+		assert.Equal(t, "{\"identifier\":\"test_channel\",\"message\":\"cha\"}", string(msg))
 	})
 }
 

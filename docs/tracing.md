@@ -4,13 +4,11 @@ AnyCable-Go assigns a random unique `sid` (_session ID_) to each connection and 
 
 If the connection request contains the `X-Request-ID` HTTP header, its value is logged as `request_id` along with the `sid` when the connection is established and closed. You can use it to correlate load balancer logs with AnyCable sessions.
 
-**NOTE:** Prior to v1.6.23, the `X-Request-ID` header value was used as the `sid`.
-
 Logs example:
 
 ```sh
-D 2026-12-08T13:03:36.268Z context=ws sid=FQQS_IltswlTJK60ncf9Cm request_id=f058ebd6-02f7-4d3f-942e-904344e8cde5 WebSocket session established
-D 2026-12-08T13:03:37.172Z context=node sid=FQQS_IltswlTJK60ncf9Cm Incoming message: &{subscribe {"channel":"PresenceChannel"} }
+D 2026-12-08T13:03:36.268Z context=ws sid=FQQSaIltswlTJK60ncf9Cm request_id=f058ebd6-02f7-4d3f-942e-904344e8cde5 WebSocket session established
+D 2026-12-08T13:03:37.172Z context=node sid=FQQSaIltswlTJK60ncf9Cm Incoming message: &{subscribe {"channel":"PresenceChannel"} }
 D 2019-04-25T18:41:08.074Z context=pubsub Incoming pubsub message from Redis: {"stream":"presence:Z2lkOi8vbWFuYWdlYmFjL1NjaG9vbC8xMDAwMjI3Mw","data":"{\"type\":\"presence\",\"event\":\"user-presence-changed\",\"user_id\":1,\"status\":\"online\"}"}
 ```
 

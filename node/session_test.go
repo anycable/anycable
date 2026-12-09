@@ -214,6 +214,26 @@ func TestCacheEntryRestoreToken(t *testing.T) {
 	assert.False(t, legacy.verifyRestoreToken(""))
 }
 
+func TestSignWelcome(t *testing.T) {
+	session := BuildSession(nil, common.NewSessionEnv("/cable", nil))
+	session.uid = "abc"
+	signed := "abc--" + session.restoreToken
+
+	for msg, expected := range map[string]string{
+		`{"type":"welcome","sid":"abc"}`:                         `{"type":"welcome","sid":"` + signed + `"}`,
+		`{ "type": "welcome", "sid": "abc", "restored": false }`: `{ "type": "welcome", "sid": "` + signed + `", "restored": false }`,
+		`{"type":"welcome","sid":"` + signed + `"}`:              `{"type":"welcome","sid":"` + signed + `"}`,
+		`{"type":"welcome"}`:                                     `{"type":"welcome"}`,
+		`{"type":"welcome","sid":"abcd"}`:                        `{"type":"welcome","sid":"abcd"}`,
+		`{"type":"welcome","sid":"other","id":"abc"}`:            `{"type":"welcome","sid":"other","id":"abc"}`,
+		`{"type":"confirm_subscription","sid":"abc"}`:            `{"type":"confirm_subscription","sid":"abc"}`,
+		`{"message":"abc"}`:                                      `{"message":"abc"}`,
+		`welcome "abc"`:                                          `welcome "abc"`,
+	} {
+		assert.Equal(t, expected, session.signWelcome(msg))
+	}
+}
+
 func TestCacheEntryEmptySession(t *testing.T) {
 	session := Session{}
 	session.subscriptions = NewSubscriptionState()

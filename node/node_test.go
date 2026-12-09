@@ -995,7 +995,7 @@ func TestRestoreSession(t *testing.T) {
 
 		require.Equalf(
 			t,
-			`{"type":"welcome","sid":"214","restored":true,"restored_ids":["fruits_channel"]}`,
+			`{"type":"welcome","sid":"214--`+session.restoreToken+`","restored":true,"restored_ids":["fruits_channel"]}`,
 			string(welcome),
 			"Sent message is invalid: %s", welcome,
 		)
@@ -1092,6 +1092,66 @@ func TestRestoreSessionWithToken(t *testing.T) {
 	// Restored session is cached with its own token
 	_, welcome = authenticate("514", WithPrevSID("314--"+restored.restoreToken))
 	assert.Contains(t, welcome, `"restored":true`)
+}
+
+func TestAuthenticateSignsWelcome(t *testing.T) {
+	node := NewMockNode()
+
+	controller := &mocks.Controller{}
+	node.controller = controller
+
+	bconf := broker.NewConfig()
+	br := broker.NewMemoryBroker(pubsub.NewLegacySubscriber(node), node, &bconf)
+	node.SetBroker(br)
+	require.NoError(t, br.Start(nil))
+	defer br.Shutdown(context.Background()) // nolint:errcheck
+
+	go node.hub.Run()
+	defer node.hub.Shutdown()
+
+	authenticate := func(sid string, reads int, opts ...SessionOption) (*Session, *common.ConnectResult, []string) {
+		res := &common.ConnectResult{
+			Identifier:    "user-114",
+			Status:        common.SUCCESS,
+			Transmissions: []string{`{"type":"welcome","sid":"` + sid + `"}`, `{"message":"` + sid + `"}`},
+		}
+
+		controller.On("Authenticate", mock.Anything, sid, mock.Anything).Return(res, nil)
+
+		session := NewMockSession(sid, node, opts...)
+		session.broker = br
+
+		_, err := node.Authenticate(session)
+		require.NoError(t, err)
+
+		received := []string{}
+
+		for range reads {
+			msg, err := session.conn.Read()
+			require.NoError(t, err)
+			received = append(received, string(msg))
+		}
+
+		return session, res, received
+	}
+
+	t.Run("resumable session", func(t *testing.T) {
+		session, res, received := authenticate("114", 2, WithKeepaliveIntervals(time.Minute, 0))
+		signed := "114--" + session.restoreToken
+
+		assert.Equal(t, []string{`{"type":"welcome","sid":"` + signed + `"}`, `{"message":"114"}`}, received)
+		assert.Equal(t, `{"type":"welcome","sid":"114"}`, res.Transmissions[0], "Controller result must not be modified")
+
+		// The client restores using the session ID from the welcome message
+		_, _, received = authenticate("214", 1, WithKeepaliveIntervals(time.Minute, 0), WithPrevSID(signed))
+		assert.Contains(t, received[0], `"restored":true`)
+	})
+
+	t.Run("non-resumable session", func(t *testing.T) {
+		_, _, received := authenticate("314", 2)
+
+		assert.Equal(t, []string{`{"type":"welcome","sid":"314"}`, `{"message":"314"}`}, received)
+	})
 }
 
 func TestRestoreSessionAfterRemoteDisconnect(t *testing.T) {

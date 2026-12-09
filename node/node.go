@@ -399,7 +399,21 @@ func (n *Node) Authenticate(s *Session, options ...AuthOption) (*common.ConnectR
 		}
 	}
 
-	n.handleCallReply(s, res.ToCallResult())
+	// Temp: workaround for correcting the restore sid for the client.
+	// Should be fixed in v2.
+	reply := res.ToCallResult()
+
+	if authenticated && s.IsResumeable() && len(reply.Transmissions) > 0 {
+		transmissions := make([]string, len(reply.Transmissions))
+
+		for i, msg := range reply.Transmissions {
+			transmissions[i] = s.signWelcome(msg)
+		}
+
+		reply.Transmissions = transmissions
+	}
+
+	n.handleCallReply(s, reply)
 
 	if authenticated {
 		n.markDisconnectable(s, res.DisconnectInterest)
@@ -434,8 +448,6 @@ func (n *Node) Authenticated(s *Session, ids string) {
 }
 
 func (n *Node) TryRestoreSession(s *Session) (restored bool) {
-	sid := s.GetID()
-
 	if s.PrevSid() == "" {
 		return false
 	}
@@ -514,7 +526,7 @@ func (n *Node) TryRestoreSession(s *Session) (restored bool) {
 	// Send welcome message
 	s.Send(&common.Reply{
 		Type:        common.WelcomeType,
-		Sid:         sid,
+		Sid:         s.signedSid(),
 		Restored:    true,
 		RestoredIDs: utils.Keys(s.subscriptions.channels),
 	})

@@ -2,6 +2,8 @@
 
 ## master
 
+- Client-side session ID now includes a restore token (`<session id>--<restore token>`) for resumable sessions. 
+
 - Do not use the `X-Request-ID` header value as a session ID (and Pusher socket ID); log it as `request_id` when a connection is established and closed instead.
 
 - Add `--no_pubsub_channel` option to disable the pub/sub channel (`$pubsub`).

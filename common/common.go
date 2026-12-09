@@ -363,7 +363,19 @@ func (smm *StreamMessageMetadata) LogValue() slog.Value {
 		return slog.StringValue("nil")
 	}
 
-	return slog.GroupValue(slog.String("exclude_socket", smm.ExcludeSocket))
+	return slog.GroupValue(slog.String("exclude_socket", smm.ExcludeSocketSID()))
+}
+
+func (smm *StreamMessageMetadata) ExcludeSocketSID() string {
+	if smm.ExcludeSocket == "" {
+		return ""
+	}
+
+	if sid, _, ok := strings.CutLast(smm.ExcludeSocket, "--"); ok {
+		return sid
+	}
+
+	return smm.ExcludeSocket
 }
 
 // StreamMessage represents a pub/sub message to be sent to stream

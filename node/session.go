@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math/rand"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -660,6 +661,30 @@ func decodeCacheEntry(cached []byte) (*cacheEntry, error) {
 
 func (e *cacheEntry) verifyRestoreToken(token string) bool {
 	return e.RestoreToken != "" && subtle.ConstantTimeCompare([]byte(e.RestoreToken), []byte(token)) == 1
+}
+
+func (s *Session) signedSid() string {
+	return s.uid + "--" + s.restoreToken
+}
+
+func (s *Session) signWelcome(msg string) string {
+	quotedSid := `"` + s.uid + `"`
+
+	// Fast path: most transmissions are not welcome messages
+	if !strings.Contains(msg, quotedSid) {
+		return msg
+	}
+
+	var welcome struct {
+		Type string `json:"type"`
+		Sid  string `json:"sid"`
+	}
+
+	if err := json.Unmarshal([]byte(msg), &welcome); err != nil || welcome.Type != common.WelcomeType || welcome.Sid != s.uid {
+		return msg
+	}
+
+	return strings.ReplaceAll(msg, quotedSid, `"`+s.signedSid()+`"`)
 }
 
 func (s *Session) ToCacheEntry() ([]byte, error) {

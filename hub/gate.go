@@ -138,7 +138,7 @@ func (g *Gate) performBroadcast(streamMsg *common.StreamMessage) {
 
 	exclude := ""
 	if streamMsg.Meta != nil {
-		exclude = streamMsg.Meta.ExcludeSocket
+		exclude = streamMsg.Meta.ExcludeSocketSID()
 	}
 
 	for _, row := range rows {

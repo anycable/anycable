@@ -108,17 +108,20 @@ func sharedIntegrationRestore(t *testing.T, node *Node, controller *mocks.Contro
 		Return(&common.ConnectResult{
 			Identifier:    ids,
 			Status:        common.SUCCESS,
-			Transmissions: []string{`{"type":"welcome"}`},
+			Transmissions: []string{`{"type":"welcome","sid":"s18"}`},
 			CState:        map[string]string{"city": "Napoli"},
 		}, nil)
 
 	_, err := node.Authenticate(prev_session)
 	require.NoError(t, err)
 
+	// The client receives the signed session ID to use for restoration
+	restoreSid := sid + "--" + prev_session.restoreToken
+
 	requireReceive(
 		t,
 		prev_session,
-		`{"type":"welcome"}`,
+		`{"type":"welcome","sid":"`+restoreSid+`"}`,
 	)
 
 	// Subscribe the channels
@@ -168,8 +171,6 @@ func sharedIntegrationRestore(t *testing.T, node *Node, controller *mocks.Contro
 
 	prev_session.Disconnect("normal", ws.CloseNormalClosure)
 
-	restoreSid := sid + "--" + prev_session.restoreToken
-
 	session := NewMockSessionWithEnv("s21", node, fmt.Sprintf("ws://test.anycable.io/cable?sid=%s", restoreSid), nil, WithKeepaliveIntervals(500*time.Millisecond, 0), WithPrevSID(restoreSid))
 
 	_, err = node.Authenticate(session)
@@ -183,7 +184,7 @@ func sharedIntegrationRestore(t *testing.T, node *Node, controller *mocks.Contro
 	require.NoError(t, err)
 
 	require.Equal(t, "welcome", welcome["type"])
-	require.Equal(t, "s21", welcome["sid"])
+	require.Equal(t, "s21--"+session.restoreToken, welcome["sid"])
 	require.Equal(t, true, welcome["restored"])
 	require.Contains(t, welcome["restored_ids"], "chat_1")
 	require.Contains(t, welcome["restored_ids"], "user_jack")
