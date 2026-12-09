@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -48,6 +49,45 @@ func TestMemory_Expire(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, history)
 	})
+}
+
+// A new memstream has no deadline until its first entry;
+// expire must not delete it between Memory.add creating it and adding the entry.
+func TestMemory_ExpireRacesWithAdd(t *testing.T) {
+	config := NewConfig()
+
+	broker := NewMemoryBroker(nil, nil, &config)
+
+	done := make(chan struct{})
+	expired := make(chan struct{})
+
+	go func() {
+		defer close(expired)
+
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				broker.expire()
+			}
+		}
+	}()
+
+	for i := range 10000 {
+		stream := fmt.Sprintf("stream_%d", i)
+
+		offset := broker.add(stream, "a")
+		require.EqualValues(t, 1, offset)
+
+		peak, err := broker.Peak(stream)
+		require.NoError(t, err)
+		require.NotNil(t, peak, "entry is lost for %s", stream)
+		require.EqualValues(t, 1, peak.Offset)
+	}
+
+	close(done)
+	<-expired
 }
 
 func TestMemory_Limit(t *testing.T) {

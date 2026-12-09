@@ -400,7 +400,17 @@ func (b *Memory) HistorySince(name string, ts int64) ([]common.StreamMessage, er
 }
 
 func (b *Memory) Store(name string, data []byte, offset uint64, ts time.Time) (uint64, error) {
+	b.streamsMu.RLock()
+
+	if stream, ok := b.streams[name]; ok {
+		defer b.streamsMu.RUnlock()
+		return stream.insert(string(data), offset, ts)
+	}
+
+	b.streamsMu.RUnlock()
+
 	b.streamsMu.Lock()
+	defer b.streamsMu.Unlock()
 
 	if _, ok := b.streams[name]; !ok {
 		b.streams[name] = &memstream{
@@ -410,11 +420,7 @@ func (b *Memory) Store(name string, data []byte, offset uint64, ts time.Time) (u
 		}
 	}
 
-	stream := b.streams[name]
-
-	b.streamsMu.Unlock()
-
-	return stream.insert(string(data), offset, ts)
+	return b.streams[name].insert(string(data), offset, ts)
 }
 
 func (b *Memory) Peak(name string) (*common.StreamMessage, error) {
@@ -660,7 +666,17 @@ func (b *Memory) PresenceInfo(stream string, opts ...PresenceInfoOption) (*commo
 }
 
 func (b *Memory) add(name string, data string) uint64 {
+	b.streamsMu.RLock()
+
+	if stream, ok := b.streams[name]; ok {
+		defer b.streamsMu.RUnlock()
+		return stream.add(data)
+	}
+
+	b.streamsMu.RUnlock()
+
 	b.streamsMu.Lock()
+	defer b.streamsMu.Unlock()
 
 	if _, ok := b.streams[name]; !ok {
 		b.streams[name] = &memstream{
@@ -670,11 +686,7 @@ func (b *Memory) add(name string, data string) uint64 {
 		}
 	}
 
-	stream := b.streams[name]
-
-	b.streamsMu.Unlock()
-
-	return stream.add(data)
+	return b.streams[name].add(data)
 }
 
 func (b *Memory) get(name string) *memstream {
