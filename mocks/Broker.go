@@ -148,6 +148,34 @@ func (_m *Broker) HistorySince(stream string, ts int64) ([]common.StreamMessage,
 	return r0, r1
 }
 
+// MoveSession provides a mock function with given fields: sid
+func (_m *Broker) MoveSession(sid string) (bool, error) {
+	ret := _m.Called(sid)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MoveSession")
+	}
+
+	var r0 bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(string) (bool, error)); ok {
+		return rf(sid)
+	}
+	if rf, ok := ret.Get(0).(func(string) bool); ok {
+		r0 = rf(sid)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	if rf, ok := ret.Get(1).(func(string) error); ok {
+		r1 = rf(sid)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // Peak provides a mock function with given fields: stream
 func (_m *Broker) Peak(stream string) (*common.StreamMessage, error) {
 	ret := _m.Called(stream)

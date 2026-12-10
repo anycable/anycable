@@ -177,6 +177,7 @@ func (ms *memstream) filterByTime(since int64, callback func(e *entry)) error {
 
 type sessionEntry struct {
 	data       []byte
+	moved      bool
 	expiration *utils.PriorityQueueItem[string, int64]
 }
 
@@ -454,6 +455,10 @@ func (b *Memory) CommitSession(sid string, session Cacheable) error {
 	var expiration *utils.PriorityQueueItem[string, int64]
 
 	if entry, ok := b.sessions[sid]; ok {
+		if entry.moved {
+			return ErrSessionMoved
+		}
+
 		expiration = entry.expiration
 		b.expireSessions.Update(expiration, deadline)
 	} else {
@@ -469,19 +474,44 @@ func (b *Memory) RestoreSession(from string) ([]byte, error) {
 	b.sessionsMu.RLock()
 	defer b.sessionsMu.RUnlock()
 
-	if cached, ok := b.sessions[from]; ok {
+	if cached, ok := b.sessions[from]; ok && !cached.moved {
 		return cached.data, nil
 	}
 
 	return nil, nil
 }
 
+func (b *Memory) MoveSession(sid string) (bool, error) {
+	b.sessionsMu.Lock()
+	defer b.sessionsMu.Unlock()
+
+	entry, ok := b.sessions[sid]
+
+	if !ok || entry.moved {
+		return false, nil
+	}
+
+	entry.moved = true
+	entry.data = nil
+
+	return true, nil
+}
+
 func (b *Memory) TouchSession(sid string) error {
 	b.sessionsMu.Lock()
-	if entry, ok := b.sessions[sid]; ok {
-		b.expireSessions.Update(entry.expiration, time.Now().UnixMilli()+(b.config.SessionsTTL*1000))
+	defer b.sessionsMu.Unlock()
+
+	entry, ok := b.sessions[sid]
+
+	if !ok {
+		return nil
 	}
-	b.sessionsMu.Unlock()
+
+	b.expireSessions.Update(entry.expiration, time.Now().UnixMilli()+(b.config.SessionsTTL*1000))
+
+	if entry.moved {
+		return ErrSessionMoved
+	}
 
 	return nil
 }

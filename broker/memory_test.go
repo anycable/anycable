@@ -235,6 +235,60 @@ func TestMemory_RestoreSession(t *testing.T) {
 	})
 }
 
+func TestMemory_MoveSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		config := NewConfig()
+		config.SessionsTTL = 1
+
+		broker := NewMemoryBroker(nil, nil, &config)
+
+		require.NoError(t, broker.CommitSession("123", &TestCacheable{"cache-me"}))
+
+		moved, err := broker.MoveSession("123")
+		require.NoError(t, err)
+		assert.True(t, moved)
+
+		moved, err = broker.MoveSession("123")
+		require.NoError(t, err)
+		assert.False(t, moved, "only moved once")
+
+		moved, err = broker.MoveSession("unknown")
+		require.NoError(t, err)
+		assert.False(t, moved)
+
+		data, err := broker.RestoreSession("123")
+		require.NoError(t, err)
+		assert.Nil(t, data)
+
+		assert.ErrorIs(t, broker.CommitSession("123", &TestCacheable{"resurrect-me"}), ErrSessionMoved)
+
+		data, err = broker.RestoreSession("123")
+		require.NoError(t, err)
+		assert.Nil(t, data)
+
+		// Touch keeps the moved entry alive
+		time.Sleep(500 * time.Millisecond)
+		broker.expire()
+
+		assert.ErrorIs(t, broker.TouchSession("123"), ErrSessionMoved)
+
+		time.Sleep(700 * time.Millisecond)
+		broker.expire()
+
+		assert.ErrorIs(t, broker.CommitSession("123", &TestCacheable{"resurrect-me"}), ErrSessionMoved)
+
+		// Expiration
+		time.Sleep(1100 * time.Millisecond)
+		broker.expire()
+
+		require.NoError(t, broker.CommitSession("123", &TestCacheable{"new-me"}))
+
+		data, err = broker.RestoreSession("123")
+		require.NoError(t, err)
+		assert.Equal(t, []byte("new-me"), data)
+	})
+}
+
 func TestMemory_DeleteSession(t *testing.T) {
 	config := NewConfig()
 	broker := NewMemoryBroker(nil, nil, &config)

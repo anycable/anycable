@@ -9,6 +9,9 @@ import (
 	"github.com/anycable/anycable-go/common"
 )
 
+// ErrSessionMoved is returned when trying to update a session that has been moved (restored by another session)
+var ErrSessionMoved = errors.New("session moved")
+
 // Broadcaster is responsible for fanning-out messages to the stream clients
 // and other nodes
 type Broadcaster interface {
@@ -51,11 +54,14 @@ type Broker interface {
 	// Retrieves stream messages from history from the specified timestamp
 	HistorySince(stream string, ts int64) ([]common.StreamMessage, error)
 
-	// Saves session's state in cache
+	// Saves session's state in cache. Returns ErrSessionMoved if the session has been moved
 	CommitSession(sid string, session Cacheable) error
-	// Fetches session's state from cache (by session id)
+	// Fetches session's state from cache (by session id); moved sessions are not returned
 	RestoreSession(from string) ([]byte, error)
-	// Prevent session cache from expiration
+	// Marks session's state as moved: its data is dropped and further commits are rejected.
+	// Returns true only if the session has been moved by this call
+	MoveSession(sid string) (bool, error)
+	// Prevent session cache from expiration. Returns ErrSessionMoved if the session has been moved
 	TouchSession(sid string) error
 	// Removes session's state from cache
 	DeleteSession(sid string) error
@@ -219,6 +225,10 @@ func (LegacyBroker) CommitSession(sid string, session Cacheable) error {
 
 func (LegacyBroker) RestoreSession(from string) ([]byte, error) {
 	return nil, nil
+}
+
+func (LegacyBroker) MoveSession(sid string) (bool, error) {
+	return false, nil
 }
 
 func (LegacyBroker) TouchSession(sid string) error {

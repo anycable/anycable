@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -62,7 +63,12 @@ const (
 	streamPrefix   = "_ac_"
 
 	jetstreamReadyTimeout = 1 * time.Second
+
+	sessionUpdateAttempts = 3
 )
+
+// movedSessionMarker replaces the data of moved sessions (cached sessions are JSON, so it can't clash)
+var movedSessionMarker = []byte("~moved~")
 
 var _ Broker = (*NATS)(nil)
 
@@ -389,15 +395,23 @@ func (n *NATS) CommitSession(sid string, session Cacheable) error {
 		return err
 	}
 
-	ctx := context.Background()
-	key := sessionsPrefix + sid
 	data, err := session.ToCacheEntry()
 
 	if err != nil {
 		return errorx.Decorate(err, "failed to serialize session")
 	}
 
-	_, err = n.kv.Put(ctx, key, data)
+	err = n.updateSession(sessionsPrefix+sid, func(current []byte) ([]byte, error) {
+		if isMovedSession(current) {
+			return nil, ErrSessionMoved
+		}
+
+		return data, nil
+	})
+
+	if err == ErrSessionMoved {
+		return err
+	}
 
 	if err != nil {
 		return errorx.Decorate(err, "failed to save session to NATS")
@@ -425,7 +439,36 @@ func (n *NATS) RestoreSession(sid string) ([]byte, error) {
 		return nil, errorx.Decorate(err, "failed to restore session from NATS")
 	}
 
+	if isMovedSession(entry.Value()) {
+		return nil, nil
+	}
+
 	return entry.Value(), nil
+}
+
+func (n *NATS) MoveSession(sid string) (bool, error) {
+	err := n.Ready(jetstreamReadyTimeout)
+	if err != nil {
+		return false, err
+	}
+
+	moved := false
+
+	err = n.updateSession(sessionsPrefix+sid, func(current []byte) ([]byte, error) {
+		moved = current != nil && !isMovedSession(current)
+
+		if !moved {
+			return nil, nil
+		}
+
+		return movedSessionMarker, nil
+	})
+
+	if err != nil {
+		return false, errorx.Decorate(err, "failed to move session in NATS")
+	}
+
+	return moved, nil
 }
 
 func (n *NATS) TouchSession(sid string) error {
@@ -434,22 +477,70 @@ func (n *NATS) TouchSession(sid string) error {
 		return err
 	}
 
-	ctx := context.Background()
-	key := sessionsPrefix + sid
+	moved := false
 
-	entry, err := n.kv.Get(ctx, key)
+	err = n.updateSession(sessionsPrefix+sid, func(current []byte) ([]byte, error) {
+		if current == nil {
+			return nil, jetstream.ErrKeyNotFound
+		}
 
-	if err != nil {
-		return errorx.Decorate(err, "failed to restore session from NATS")
-	}
+		moved = isMovedSession(current)
 
-	_, err = n.kv.Put(ctx, key, entry.Value())
+		return current, nil
+	})
 
 	if err != nil {
 		return errorx.Decorate(err, "failed to touch session in NATS")
 	}
 
+	if moved {
+		return ErrSessionMoved
+	}
+
 	return nil
+}
+
+// updateSession writes the value returned by apply only if the entry hasn't changed since it was read
+// (apply receives nil if the entry doesn't exist and returns nil to skip writing)
+func (n *NATS) updateSession(key string, apply func(current []byte) ([]byte, error)) error {
+	ctx := context.Background()
+
+	for range sessionUpdateAttempts {
+		var current []byte
+		var revision uint64
+
+		entry, err := n.kv.Get(ctx, key)
+
+		if err == nil {
+			current, revision = entry.Value(), entry.Revision()
+		} else if err != jetstream.ErrKeyNotFound {
+			return err
+		}
+
+		value, err := apply(current)
+
+		if err != nil || value == nil {
+			return err
+		}
+
+		if current == nil {
+			_, err = n.kv.Create(ctx, key, value)
+		} else {
+			_, err = n.kv.Update(ctx, key, value, revision)
+		}
+
+		if errors.Is(err, jetstream.ErrKeyExists) || errors.Is(err, jetstream.ErrKeyRevisionMismatch) {
+			continue
+		}
+
+		return err
+	}
+
+	return errors.New("too many concurrent session updates")
+}
+
+func isMovedSession(data []byte) bool {
+	return bytes.Equal(data, movedSessionMarker)
 }
 
 func (n *NATS) DeleteSession(sid string) error {

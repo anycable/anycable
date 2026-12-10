@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -290,6 +291,96 @@ func TestNATSBroker_Sessions(t *testing.T) {
 	deleted, err := anotherBroker.RestoreSession("test567")
 	require.NoError(t, err)
 	assert.Nil(t, deleted)
+}
+
+func TestNATSBroker_MoveSession(t *testing.T) {
+	port := 47
+	addr := fmt.Sprintf("nats://127.0.0.1:44%d", port)
+	server, err := startNATSServer(t, addr)
+	require.NoError(t, err)
+	defer server.Shutdown(context.Background()) // nolint:errcheck
+
+	config := NewConfig()
+	config.SessionsTTL = 1
+
+	nconfig := natsconfig.NewNATSConfig()
+	nconfig.Servers = addr
+
+	broker := NewNATSBroker(nil, &config, &nconfig, slog.Default())
+	require.NoError(t, broker.Start(nil))
+	defer broker.Shutdown(context.Background()) // nolint: errcheck
+
+	anotherBroker := NewNATSBroker(nil, &config, &nconfig, slog.Default())
+	require.NoError(t, anotherBroker.Start(nil))
+	defer anotherBroker.Shutdown(context.Background()) // nolint: errcheck
+
+	require.NoError(t, anotherBroker.Ready(jetstreamReadyTimeout))
+
+	require.NoError(t, broker.CommitSession("test123", &TestCacheable{"cache-me"}))
+
+	t.Run("Only one move succeeds", func(t *testing.T) {
+		results := make(chan bool, 10)
+		var wg sync.WaitGroup
+
+		for i := range 10 {
+			b := broker
+			if i%2 == 0 {
+				b = anotherBroker
+			}
+
+			wg.Go(func() {
+				moved, err := b.MoveSession("test123")
+				assert.NoError(t, err)
+				results <- moved
+			})
+		}
+
+		wg.Wait()
+		close(results)
+
+		winners := 0
+		for moved := range results {
+			if moved {
+				winners++
+			}
+		}
+
+		assert.Equal(t, 1, winners)
+
+		moved, err := broker.MoveSession("unknown")
+		require.NoError(t, err)
+		assert.False(t, moved)
+	})
+
+	t.Run("Moved session is not restored or updated", func(t *testing.T) {
+		data, err := anotherBroker.RestoreSession("test123")
+		require.NoError(t, err)
+		assert.Nil(t, data)
+
+		assert.ErrorIs(t, broker.CommitSession("test123", &TestCacheable{"resurrect-me"}), ErrSessionMoved)
+
+		data, err = anotherBroker.RestoreSession("test123")
+		require.NoError(t, err)
+		assert.Nil(t, data)
+	})
+
+	t.Run("Touch keeps moved session until expired", func(t *testing.T) {
+		time.Sleep(600 * time.Millisecond)
+
+		assert.ErrorIs(t, broker.TouchSession("test123"), ErrSessionMoved)
+
+		time.Sleep(600 * time.Millisecond)
+
+		assert.ErrorIs(t, broker.CommitSession("test123", &TestCacheable{"resurrect-me"}), ErrSessionMoved)
+
+		time.Sleep(1500 * time.Millisecond)
+
+		require.NoError(t, broker.CommitSession("test123", &TestCacheable{"new-me"}))
+
+		data, err := anotherBroker.RestoreSession("test123")
+		require.NoError(t, err)
+		assert.Equal(t, []byte("new-me"), data)
+	})
 }
 
 func TestNATSBroker_SessionsTTLChange(t *testing.T) {
