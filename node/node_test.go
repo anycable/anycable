@@ -972,8 +972,8 @@ func TestRestoreSession(t *testing.T) {
 		Return(func(name string) string { return name })
 
 	broker.
-		On("DeleteSession", "114").
-		Return(nil)
+		On("MoveSession", "114").
+		Return(true, nil)
 
 	session := NewMockSession("214", node, WithKeepaliveIntervals(500*time.Millisecond, 500*time.Millisecond), WithPrevSID("114"+"--"+prev_session.restoreToken))
 
@@ -982,7 +982,7 @@ func TestRestoreSession(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, common.SUCCESS, res.Status)
 
-		broker.AssertCalled(t, "DeleteSession", "114")
+		broker.AssertCalled(t, "MoveSession", "114")
 
 		assert.Contains(t, session.subscriptions.StreamsFor("fruits_channel"), "arancia")
 		assert.Contains(t, session.subscriptions.StreamsFor("fruits_channel"), "limoni")
@@ -1092,6 +1092,72 @@ func TestRestoreSessionWithToken(t *testing.T) {
 	// Restored session is cached with its own token
 	_, welcome = authenticate("514", WithPrevSID("314--"+restored.restoreToken))
 	assert.Contains(t, welcome, `"restored":true`)
+}
+
+func TestRestoreSessionDisconnectsMoved(t *testing.T) {
+	node := NewMockNode()
+
+	bconf := broker.NewConfig()
+	br := broker.NewMemoryBroker(pubsub.NewLegacySubscriber(node), node, &bconf)
+	node.SetBroker(br)
+	require.NoError(t, br.Start(nil))
+	defer br.Shutdown(context.Background()) // nolint:errcheck
+
+	go node.hub.Run()
+	defer node.hub.Shutdown()
+
+	authenticate := func(sid string, opts ...SessionOption) (*Session, string) {
+		opts = append(opts, WithKeepaliveIntervals(time.Minute, time.Minute))
+		session := NewMockSessionWithEnv(sid, node, "/cable", &map[string]string{"id": "user-114"}, opts...)
+		session.broker = br
+
+		res, err := node.Authenticate(session)
+		require.NoError(t, err)
+		require.Equal(t, common.SUCCESS, res.Status)
+
+		welcome, err := session.conn.Read()
+		require.NoError(t, err)
+
+		return session, string(welcome)
+	}
+
+	// skip is the number of messages sent to the session before the disconnect one
+	assertMovedDisconnect := func(t *testing.T, s *Session, skip int) {
+		msgs, err := readMessages(s.conn, skip+1)
+		require.NoError(t, err)
+
+		assert.Equal(t, `{"type":"disconnect","reason":"session_moved","reconnect":true}`, msgs[skip])
+		assert.True(t, s.IsClosed())
+		assert.True(t, s.moved.Load())
+	}
+
+	t.Run("Disconnected on commit", func(t *testing.T) {
+		prev, _ := authenticate("114")
+		restored, welcome := authenticate("214", WithPrevSID("114--"+prev.restoreToken))
+		require.Contains(t, welcome, `"restored":true`)
+
+		_, err := node.Subscribe(prev, &common.Message{Identifier: "test_channel"})
+		require.NoError(t, err)
+
+		assertMovedDisconnect(t, prev, 1)
+
+		// The previous session must not make its token usable again
+		_, welcome = authenticate("314", WithPrevSID("114--"+prev.restoreToken))
+		assert.Equalf(t, "welcome", welcome, "Session must be restored only once: %s", welcome)
+
+		_, welcome = authenticate("414", WithPrevSID("214--"+restored.restoreToken))
+		assert.Contains(t, welcome, `"restored":true`)
+	})
+
+	t.Run("Disconnected on touch", func(t *testing.T) {
+		prev, _ := authenticate("115")
+		_, welcome := authenticate("215", WithPrevSID("115--"+prev.restoreToken))
+		require.Contains(t, welcome, `"restored":true`)
+
+		prev.handleTimerEvent(timerEventExpire)
+
+		assertMovedDisconnect(t, prev, 0)
+	})
 }
 
 func TestAuthenticateSignsWelcome(t *testing.T) {

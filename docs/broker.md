@@ -55,7 +55,15 @@ You can use [AnyCable JS client](https://github.com/anycable/anycable-client) li
 
 When sessions cache is enabled, the `sid` field of the `welcome` message contains the session ID followed by a _restore token_: `<session id>--<restore token>`. Clients MUST use this value as is to restore the session on re-connection, either via the `sid` query parameter or the `X-ANYCABLE-RESTORE-SID` header.
 
-The restore token is a random secret value generated for every session. A session can only be restored by presenting both the session ID and the matching token, so knowing the session ID alone (for example, from logs or `exclude_socket` values) is not enough. Restore tokens are single-use: the cached session is removed as soon as it's restored, and the restored session gets a new session ID and token (sent in the new `welcome` message). Failed restoration attempts (e.g., with an invalid token) do not affect the cached session.
+The restore token is a random secret value generated for every session. A session can only be restored by presenting both the session ID and the matching token, so knowing the session ID alone (for example, from logs or `exclude_socket` values) is not enough. Restore tokens are single-use: once a session is restored, its cache entry is marked as moved and can't be restored again, and the restored session gets a new session ID and token (sent in the new `welcome` message). Failed restoration attempts (e.g., with an invalid token) do not affect the cached session.
+
+If the previous connection is still alive (e.g., the client reconnected before the server noticed the old connection was gone), it can no longer update the session cache. It's disconnected on its next state change or keepalive with the following message:
+
+```json
+{"type":"disconnect","reason":"session_moved","reconnect":true}
+```
+
+A client receiving it should reconnect as usual; since the restore token has been used, it starts a new session.
 
 Treat the full `sid` value as a credential: avoid logging it or sharing it with other clients. AnyCable only logs the session ID part.
 

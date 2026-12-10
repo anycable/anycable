@@ -85,6 +85,7 @@ const (
 	NO_PONG_REASON           = "no_pong"
 	SLOW_CLIENT_REASON       = "too_slow"
 	UNAUTHORIZED_REASON      = "unauthorized"
+	SESSION_MOVED_REASON     = "session_moved"
 )
 
 // Reserver state fields

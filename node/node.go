@@ -421,10 +421,8 @@ func (n *Node) Authenticate(s *Session, options ...AuthOption) (*common.ConnectR
 		n.markDisconnectable(s, -1)
 	}
 
-	if authenticated && s.IsResumeable() {
-		if berr := n.broker.CommitSession(s.GetID(), s); berr != nil {
-			s.Log.Error("failed to persist session in cache", "error", berr)
-		}
+	if authenticated {
+		s.resumeableCommit()
 	}
 
 	return res, nil
@@ -489,10 +487,15 @@ func (n *Node) TryRestoreSession(s *Session) (restored bool) {
 	}
 
 	// Restore tokens are single-use
-	err = n.broker.DeleteSession(prev_sid)
+	moved, err := n.broker.MoveSession(prev_sid)
 
 	if err != nil {
-		s.Log.Error("failed to delete restored session cache", "old_sid", prev_sid, "error", err)
+		s.Log.Error("failed to move restored session cache", "old_sid", prev_sid, "error", err)
+		return false
+	}
+
+	if !moved {
+		s.Log.Debug("session has been already restored", "old_sid", prev_sid)
 		return false
 	}
 
@@ -531,11 +534,7 @@ func (n *Node) TryRestoreSession(s *Session) (restored bool) {
 		RestoredIDs: utils.Keys(s.subscriptions.channels),
 	})
 
-	if s.IsResumeable() {
-		if berr := n.broker.CommitSession(s.GetID(), s); berr != nil {
-			s.Log.Error("failed to persist session in cache", "error", berr)
-		}
-	}
+	s.resumeableCommit()
 
 	return true
 }
@@ -586,11 +585,7 @@ func (n *Node) Subscribe(s *Session, msg *common.Message) (*common.CommandResult
 	}
 
 	if confirmed {
-		if s.IsResumeable() {
-			if berr := n.broker.CommitSession(s.GetID(), s); berr != nil {
-				s.Log.Error("failed to persist session in cache", "error", berr)
-			}
-		}
+		s.resumeableCommit()
 
 		if msg.History.Since > 0 || msg.History.Streams != nil {
 			if err := n.History(s, msg); err != nil {
@@ -660,11 +655,7 @@ func (n *Node) Unsubscribe(s *Session, msg *common.Message) (*common.CommandResu
 		s.subscriptions.RemoveChannel(msg.Identifier)
 	}
 
-	if s.IsResumeable() {
-		if berr := n.broker.CommitSession(s.GetID(), s); berr != nil {
-			s.Log.Error("failed to persist session in cache", "error", berr)
-		}
-	}
+	s.resumeableCommit()
 
 	// Make sure presence is removed on explicit unsubscribe
 	if presenceStream != "" {
@@ -713,11 +704,7 @@ func (n *Node) Perform(s *Session, msg *common.Message) (*common.CommandResult, 
 
 	if res != nil {
 		if n.handleCommandReply(s, msg, res) {
-			if s.IsResumeable() {
-				if berr := n.broker.CommitSession(s.GetID(), s); berr != nil {
-					s.Log.Error("failed to persist session in cache", "error", berr)
-				}
-			}
+			s.resumeableCommit()
 		}
 	}
 

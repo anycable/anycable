@@ -152,6 +152,7 @@ type Session struct {
 	// Defines if we should perform Disconnect RPC for this session
 	disconnectInterest bool
 	unrecoverable      atomic.Bool
+	moved              atomic.Bool
 
 	// Main mutex (for important session updates)
 	mu sync.Mutex
@@ -383,7 +384,7 @@ func (s *Session) IsConnected() bool {
 }
 
 func (s *Session) IsResumeable() bool {
-	return s.resumeInterval > 0 && !s.inactive
+	return s.resumeInterval > 0 && !s.inactive && !s.moved.Load()
 }
 
 func (s *Session) maybeDisconnectIdle() {
@@ -483,6 +484,26 @@ func (s *Session) MarkUnrecoverable() {
 
 func (s *Session) NonRecoverable() bool {
 	return s.unrecoverable.Load()
+}
+
+func (s *Session) resumeableCommit() {
+	if !s.IsResumeable() {
+		return
+	}
+
+	err := s.broker.CommitSession(s.GetID(), s)
+
+	if errors.Is(err, broker.ErrSessionMoved) {
+		s.moved.Store(true)
+
+		s.Log.Info("session has been restored by another session, disconnecting")
+		s.DisconnectWithMessage(common.NewDisconnectMessage(common.SESSION_MOVED_REASON, true), common.SESSION_MOVED_REASON)
+		return
+	}
+
+	if err != nil {
+		s.Log.Error("failed to persist session in cache", "error", err)
+	}
 }
 
 // Serve enters a loop to read incoming data
@@ -623,12 +644,7 @@ func (s *Session) DisconnectWithMessage(msg encoders.EncodedMessage, code string
 	case common.REMOTE_DISCONNECT_REASON:
 		reason = "Closed remotely"
 		s.MarkUnrecoverable()
-
-		if s.IsResumeable() {
-			if err := s.broker.CommitSession(s.GetID(), s); err != nil {
-				s.Log.Error("failed to persist session in cache", "error", err)
-			}
-		}
+		s.resumeableCommit()
 	}
 
 	s.Disconnect(reason, wsCode)
@@ -1019,7 +1035,12 @@ func (s *Session) handleTimerEvent(ev timerEvent) {
 		s.schedulePresence()
 		s.timers.Schedule()
 	case timerEventExpire:
-		s.broker.TouchSession(s.GetID()) // nolint:errcheck
+		if errors.Is(s.broker.TouchSession(s.GetID()), broker.ErrSessionMoved) {
+			s.moved.Store(true)
+			s.Log.Info("session has been restored by another session, disconnecting")
+			s.DisconnectWithMessage(common.NewDisconnectMessage(common.SESSION_MOVED_REASON, true), common.SESSION_MOVED_REASON)
+			return
+		}
 		s.scheduleResumeability()
 		s.timers.Schedule()
 	case timerEventPing:
