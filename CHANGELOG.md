@@ -2,6 +2,8 @@
 
 ## master
 
+## 1.6.23 (2026-12-10)
+
 - Client-side session ID now includes a restore token (`<session id>--<restore token>`) for resumable sessions. 
 
 - Disconnect previous connections of restored sessions with the `session_moved` reason.
