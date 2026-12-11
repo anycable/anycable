@@ -1,0 +1,428 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Post-release automation for AnyCable (OSS + Pro).
+#
+# Run it after you publish the OSS (anycable/anycable) and the Pro (anycable/anycable-go-pro)
+# releases by hand. The script waits for their artifacts and then:
+#
+#   1. Creates the source release in anycable/anycable-pro-source-releases.
+#   2. Creates the release in anycable/anycable-go-pro-releases and attaches Pro binaries.
+#   3. Upgrades AnyCable in ../thruster, tags and pushes the OSS Thruster release.
+#   4. Pushes the same tag to anycable/thruster-pro and creates the Pro Thruster release.
+#   5. Bumps the Heroku buildpack (../heroku-anycable-go).
+#   6. Syncs docs/ changes into ../docs.anycable.io and pushes a sync commit.
+#   7. Attaches Pro Thruster binaries to the anycable-go-pro-releases release.
+#
+# Every step checks whether it is already done, so you can stop the script at any time
+# and run it again to continue.
+#
+# Usage: etc/releasing/release [VERSION] [--dry-run]
+#
+# VERSION defaults to the one in version/version.go.
+
+require "fileutils"
+require "json"
+require "open3"
+require "optparse"
+require "shellwords"
+require "tmpdir"
+
+ROOT = File.expand_path("../..", __dir__)
+DEV = File.expand_path("..", ROOT)
+
+THRUSTER = File.join(DEV, "thruster")
+HEROKU = File.join(DEV, "heroku-anycable-go")
+DOCS = File.join(DEV, "docs.anycable.io")
+
+OSS_REPO = "anycable/anycable"
+PRO_REPO = "anycable/anycable-go-pro"
+PRO_RELEASES_REPO = "anycable/anycable-go-pro-releases"
+SOURCE_RELEASES_REPO = "anycable/anycable-pro-source-releases"
+THRUSTER_PRO_REPO = "anycable/thruster-pro"
+
+THRUSTER_ASSETS = %w[darwin-amd64 darwin-arm64 linux-amd64 linux-arm64].map { "anycable-thruster-#{_1}" }
+
+# docs/ entries that do not go to the docs website
+DOCS_EXCLUDE = %w[docs/brainstorms/ docs/plans/ docs/Readme.md docs/.trieve.yml].freeze
+
+POLL_INTERVAL = 30
+
+$dry_run = false
+
+OptionParser.new do |o|
+  o.banner = "Usage: etc/releasing/release [VERSION] [--dry-run]"
+  o.on("-n", "--dry-run", "Print the changes without making them") { $dry_run = true }
+end.parse!
+
+version = ARGV[0] || File.read(File.join(ROOT, "version/version.go"))[/version = "([^"]+)"/, 1]
+abort "Cannot detect version" unless version
+version = version.delete_prefix("v")
+tag = "v#{version}"
+
+def say(msg) = puts("\e[1m==> #{msg}\e[0m")
+
+def info(msg) = puts("    #{msg}")
+
+# Runs a read-only command and returns its stdout (nil on failure).
+def capture(*cmd, chdir: ROOT)
+  out, status = Open3.capture2(*cmd, chdir:, err: File::NULL)
+  status.success? ? out.strip : nil
+end
+
+# Runs a command that changes something. Prints it instead in dry-run mode.
+def sh(*cmd, chdir: ROOT)
+  info "$ #{cmd.shelljoin}#{" (in #{chdir.delete_prefix(DEV + "/")})" if chdir != ROOT}"
+  return if $dry_run
+
+  system(*cmd, chdir:) || abort("Command failed: #{cmd.shelljoin}")
+end
+
+def gh_json(*args)
+  out = capture("gh", *args)
+  out && JSON.parse(out)
+end
+
+# Polls the block until it returns a truthy value. In dry-run mode checks once and moves on.
+def wait_until(desc)
+  started = Time.now
+  loop do
+    result = yield
+    return result if result
+
+    if $dry_run
+      info "(dry run) would wait for #{desc}"
+      return nil
+    end
+
+    print "\r    waiting for #{desc} (#{(Time.now - started).to_i}s)..."
+    sleep POLL_INTERVAL
+  end
+ensure
+  print "\n" if !$dry_run && started && Time.now - started > 1
+end
+
+# Fails if a sibling repo is dirty, on a wrong branch, or behind its remote.
+def check_repo!(dir, branch, allow_dirty: [])
+  abort "#{dir} not found" unless File.directory?(dir)
+
+  current = capture("git", "branch", "--show-current", chdir: dir)
+  abort "#{dir}: expected branch #{branch}, got #{current}" unless current == branch
+
+  dirty = capture("git", "status", "--porcelain", chdir: dir).lines.map { _1[3..].strip }
+  dirty.reject! { |f| allow_dirty.any? { f.start_with?(_1) } }
+  abort "#{dir}: working tree is not clean:\n  #{dirty.join("\n  ")}" unless dirty.empty?
+
+  system("git", "fetch", "--quiet", "origin", branch, chdir: dir) || abort("#{dir}: git fetch failed")
+  behind = capture("git", "rev-list", "--count", "HEAD..origin/#{branch}", chdir: dir).to_i
+  abort "#{dir}: #{behind} commit(s) behind origin/#{branch}, pull first" if behind > 0
+end
+
+say "Releasing #{tag}#{" (dry run)" if $dry_run}"
+
+# == 0. Wait for the manual OSS and Pro releases
+
+say "Waiting for the OSS and Pro releases"
+
+wait_until("#{OSS_REPO} release #{tag}") do
+  rel = gh_json("release", "view", tag, "-R", OSS_REPO, "--json", "isDraft")
+  rel && !rel["isDraft"]
+end
+
+pro_release = wait_until("#{PRO_REPO} release #{tag}") do
+  rel = gh_json("release", "view", tag, "-R", PRO_REPO, "--json", "name,body,isDraft,assets")
+  rel unless rel.nil? || rel["isDraft"]
+end
+
+# Pro binaries are ready when the release workflow run for the tag succeeds
+wait_until("#{PRO_REPO} binaries (pro-release-binaries.yml)") do
+  runs = gh_json("run", "list", "-R", PRO_REPO, "--workflow", "pro-release-binaries.yml", "--branch", tag,
+    "--json", "status,conclusion,url", "-L", "1") || []
+  run = runs.first
+  abort "Pro binaries workflow failed: #{run["url"]}" if run && run["status"] == "completed" && run["conclusion"] != "success"
+  run && run["conclusion"] == "success"
+end
+
+pro_release = gh_json("release", "view", tag, "-R", PRO_REPO, "--json", "name,body,isDraft,assets") if pro_release
+
+# == 1. Source release
+
+say "Source release (#{SOURCE_RELEASES_REPO})"
+
+if gh_json("release", "view", tag, "-R", SOURCE_RELEASES_REPO, "--json", "tagName")
+  info "already exists"
+else
+  pro_sha = capture("gh", "api", "repos/#{PRO_REPO}/commits/#{tag}", "--jq", ".sha")
+  abort "Cannot resolve #{PRO_REPO}@#{tag}" unless pro_sha || $dry_run
+
+  # Pro CI (pro-release-source.yml) pushes the commit that matches the Pro tag
+  source_sha = wait_until("source commit from #{pro_sha&.slice(0, 8)} in #{SOURCE_RELEASES_REPO}") do
+    commits = gh_json("api", "repos/#{SOURCE_RELEASES_REPO}/commits?sha=master&per_page=30") || []
+    commits.find { _1.dig("commit", "message").include?("(from #{pro_sha})") }&.fetch("sha")
+  end
+
+  sh "gh", "release", "create", tag, "-R", SOURCE_RELEASES_REPO, "--target", source_sha || "<source sha>",
+    "--title", version, "--notes", "Release #{tag}"
+end
+
+# == 2. Pro binaries release
+
+say "Pro binaries release (#{PRO_RELEASES_REPO})"
+
+Dir.mktmpdir("anycable-release") do |tmp|
+  pro_assets = (pro_release&.fetch("assets") || []).map { _1["name"] }.grep(/\Aanycable-go-/)
+  existing = gh_json("release", "view", tag, "-R", PRO_RELEASES_REPO, "--json", "isDraft,assets")
+
+  if existing.nil?
+    notes = File.join(tmp, "notes.md")
+    File.write(notes, pro_release&.fetch("body") || "")
+    sh "gh", "release", "create", tag, "-R", PRO_RELEASES_REPO, "--draft", "--title", pro_release&.fetch("name") || version,
+      "--notes-file", notes
+  end
+
+  missing = pro_assets - (existing&.fetch("assets") || []).map { _1["name"] }
+
+  if missing.empty?
+    info "Pro binaries already attached"
+  else
+    sh "gh", "release", "download", tag, "-R", PRO_REPO, "-D", tmp, *missing.flat_map { ["--pattern", _1] }
+    sh "gh", "release", "upload", tag, "-R", PRO_RELEASES_REPO, "--clobber", *missing.map { File.join(tmp, _1) }
+  end
+
+  # Publish only after all binaries are in place
+  sh "gh", "release", "edit", tag, "-R", PRO_RELEASES_REPO, "--draft=false" if existing.nil? || existing["isDraft"]
+end
+
+# == 3. Thruster OSS release
+
+say "Thruster OSS release (#{THRUSTER.delete_prefix(DEV + "/")})"
+
+check_repo!(THRUSTER, "main")
+
+thruster_version_file = File.join(THRUSTER, "lib/anycable/thruster/version.rb")
+gomod = File.read(File.join(THRUSTER, "go.mod"))
+
+if gomod.include?("github.com/anycable/anycable #{tag}")
+  info "already upgraded to #{tag}"
+else
+  current = File.read(thruster_version_file)[/VERSION = "([^"]+)"/, 1]
+  upstream = File.read(File.join(THRUSTER, "lib/thruster/version.rb"))[/VERSION = "([^"]+)"/, 1]
+  changelog_path = File.join(THRUSTER, "CHANGELOG.ANYCABLE.md")
+  changelog = File.read(changelog_path)
+
+  # Our version must share major.minor with upstream Thruster, and its patch must be >= upstream patch
+  cur = current.split(".").map(&:to_i)
+  up = upstream.split(".").map(&:to_i)
+  new_version =
+    if cur.take(2) == up.take(2)
+      [cur[0], cur[1], [cur[2] + 1, up[2]].max].join(".")
+    else
+      upstream
+    end
+
+  # Mention upstream Thruster when it changed since the last changelog entry that mentions it
+  last_upstream = changelog[/Thruster (\d+\.\d+\.\d+)/, 1]
+  summary = "AnyCable #{version}"
+  summary += " and Thruster #{upstream}" if last_upstream != upstream
+
+  info "anycable-thruster #{current} -> #{new_version} (#{summary})"
+
+  sh "go", "mod", "edit", "-require=github.com/anycable/anycable-go@#{tag}",
+    "-replace=github.com/anycable/anycable-go=github.com/anycable/anycable@#{tag}", chdir: THRUSTER
+  sh "go", "mod", "tidy", chdir: THRUSTER
+
+  unless $dry_run
+    File.write(thruster_version_file, File.read(thruster_version_file).sub(/VERSION = "[^"]+"/, %(VERSION = "#{new_version}")))
+    File.write(changelog_path, changelog.sub(/\A(# AnyCable changes\n\n)/, "\\1## #{new_version}\n\n* Upgraded to #{summary.sub("AnyCable ", "AnyCable v")}\n\n"))
+  end
+
+  sh "git", "add", "go.mod", "go.sum", "lib/anycable/thruster/version.rb", "CHANGELOG.ANYCABLE.md", chdir: THRUSTER
+  sh "git", "commit", "-m", "* Upgrade to #{summary}", chdir: THRUSTER
+end
+
+thruster_version = File.read(thruster_version_file)[/VERSION = "([^"]+)"/, 1]
+thruster_tag = "v#{thruster_version}"
+thruster_version, thruster_tag = "<next>", "v<next>" if $dry_run && !gomod.include?("github.com/anycable/anycable #{tag}")
+
+if capture("git", "rev-parse", "--verify", "--quiet", "refs/tags/#{thruster_tag}", chdir: THRUSTER)
+  info "tag #{thruster_tag} already exists"
+else
+  sh "git", "tag", thruster_tag, chdir: THRUSTER
+end
+
+# Pushing the tag to origin triggers the gem release (release-oss.yml)
+%w[origin pro].each do |remote|
+  remote_main = capture("git", "ls-remote", remote, "refs/heads/main", chdir: THRUSTER)&.split&.first
+  local_main = capture("git", "rev-parse", "main", chdir: THRUSTER)
+  sh "git", "push", remote, "main", chdir: THRUSTER unless remote_main == local_main
+
+  opts = remote == "pro" ? ["-f"] : []
+
+  if capture("git", "ls-remote", "--tags", remote, "refs/tags/#{thruster_tag}", chdir: THRUSTER).to_s.empty?
+    sh "git", "push", *opts, remote, thruster_tag, chdir: THRUSTER
+  else
+    info "tag #{thruster_tag} already pushed to #{remote}"
+  end
+end
+
+# == 4. Thruster Pro release
+
+say "Thruster Pro release (#{THRUSTER_PRO_REPO})"
+
+# Publishing the release triggers release-pro.yml, which builds against the source release from step 1
+if gh_json("release", "view", thruster_tag, "-R", THRUSTER_PRO_REPO, "--json", "tagName")
+  info "already exists"
+else
+  sh "gh", "release", "create", thruster_tag, "-R", THRUSTER_PRO_REPO, "--verify-tag",
+    "--title", thruster_version, "--notes", "Release #{thruster_tag}"
+end
+
+# == 5. Heroku buildpack
+
+say "Heroku buildpack (#{HEROKU.delete_prefix(DEV + "/")})"
+
+check_repo!(HEROKU, "master")
+
+compile_path = File.join(HEROKU, "bin/compile")
+heroku_version = File.read(compile_path)[/^\s*version="([^"]+)"/, 1]
+abort "Cannot detect version in #{compile_path}" unless heroku_version
+
+if heroku_version == version
+  info "already at #{version}"
+else
+  info "#{heroku_version} -> #{version}"
+
+  {
+    "bin/compile" => [%(version="#{heroku_version}"), %(version="#{version}")],
+    "README.md" => ["Anycable-Go version (default): `#{heroku_version}`", "Anycable-Go version (default): `#{version}`"],
+    ".github/workflows/test.yml" => [%(- version: "#{heroku_version}"\n            default: true), %(- version: "#{version}"\n            default: true)]
+  }.each do |file, (from, to)|
+    path = File.join(HEROKU, file)
+    content = File.read(path)
+    abort "#{file}: cannot find #{from.inspect}" unless content.include?(from)
+    File.write(path, content.sub(from, to)) unless $dry_run
+  end
+
+  sh "git", "commit", "-am", "Upgrade to #{version}", chdir: HEROKU
+  sh "git", "push", "origin", "master", chdir: HEROKU
+end
+
+# == 6. Docs
+
+say "Docs (#{DOCS.delete_prefix(DEV + "/")})"
+
+docs_target = "docs/anycable-go"
+docs_message = "* go #{version}"
+
+check_repo!(DOCS, "master", allow_dirty: [docs_target + "/"])
+
+if capture("git", "log", "--format=%s", "-100", chdir: DOCS).lines.any? { _1.match?(/\bgo #{Regexp.escape(version)}\b/) }
+  info "already synced"
+else
+  # Pick the previous release tag to compute the docs/ diff
+  system("git", "fetch", "--quiet", "origin", "tag", tag, chdir: ROOT, err: File::NULL) || $dry_run || abort("Cannot fetch #{tag}")
+  prev_tag = capture("git", "tag", "-l", "v*", chdir: ROOT).lines.map(&:strip)
+    .grep(/\Av\d+\.\d+\.\d+\z/)
+    .select { Gem::Version.new(_1[1..]) < Gem::Version.new(version) }
+    .max_by { Gem::Version.new(_1[1..]) }
+  abort "Cannot find the tag before #{tag}" unless prev_tag
+
+  dirty = !capture("git", "status", "--porcelain", "--", docs_target, chdir: DOCS).empty?
+
+  if dirty
+    info "continuing with the uncommitted changes in #{docs_target}"
+  else
+    to_ref = capture("git", "rev-parse", "--verify", "--quiet", tag, chdir: ROOT) ? tag : "HEAD"
+    info "applying docs/ changes #{prev_tag}..#{to_ref}"
+
+    changes = capture("git", "diff", "--name-status", "--no-renames", prev_tag, to_ref, "--", "docs/", chdir: ROOT)
+      .lines.map(&:split)
+      .reject { |_, f| DOCS_EXCLUDE.any? { f.start_with?(_1) } }
+
+    conflicts = []
+    added = []
+
+    changes.each do |status, file|
+      target = File.join(DOCS, docs_target, file.delete_prefix("docs/"))
+      base = status == "A" ? "" : Open3.capture2("git", "show", "#{prev_tag}:#{file}", chdir: ROOT).first
+      theirs = status == "D" ? nil : Open3.capture2("git", "show", "#{to_ref}:#{file}", chdir: ROOT).first
+      ours = File.exist?(target) ? File.read(target) : nil
+
+      info "#{status} #{file}"
+      next if $dry_run
+
+      if theirs.nil?
+        # Deleted upstream: delete if the docs repo did not change the file
+        if ours.nil?
+          next
+        elsif ours == base
+          File.delete(target)
+        else
+          conflicts << "#{target} (deleted upstream, changed in docs)"
+        end
+      elsif ours.nil? || ours == base
+        added << target if ours.nil?
+        FileUtils.mkdir_p(File.dirname(target))
+        File.write(target, theirs)
+      else
+        # Three-way merge: docs repo edits (ours) + upstream changes (base -> theirs)
+        Dir.mktmpdir do |tmp|
+          File.write(File.join(tmp, "base"), base)
+          File.write(File.join(tmp, "theirs"), theirs)
+          ok = system("git", "merge-file", "-L", "docs.anycable.io", "-L", prev_tag, "-L", to_ref,
+            target, File.join(tmp, "base"), File.join(tmp, "theirs"))
+          conflicts << target unless ok
+        end
+      end
+    end
+
+    unless added.empty?
+      say "New docs pages: add them to the sidebar (docs/.vitepress/config.mts) if needed"
+      added.each { info _1.delete_prefix(DOCS + "/") }
+    end
+
+    unless conflicts.empty?
+      say "Resolve the docs conflicts, then run the script again"
+      conflicts.each { info _1.delete_prefix(DOCS + "/") }
+      exit 1
+    end
+  end
+
+  markers = capture("git", "grep", "-l", "-E", "^(<<<<<<<|>>>>>>>) ", "--", docs_target, chdir: DOCS).to_s
+  abort "Conflict markers left in:\n  #{markers.lines.join("  ")}" unless markers.empty?
+
+  if !$dry_run && capture("git", "status", "--porcelain", "--", docs_target, chdir: DOCS).empty?
+    info "no docs changes to sync"
+  else
+    sh "git", "add", "--", docs_target, chdir: DOCS
+    sh "git", "commit", "-m", docs_message, chdir: DOCS
+    sh "git", "push", "origin", "master", chdir: DOCS
+  end
+end
+
+# == 7. Attach Pro Thruster binaries
+
+say "Pro Thruster binaries -> #{PRO_RELEASES_REPO}"
+
+attached = (gh_json("release", "view", tag, "-R", PRO_RELEASES_REPO, "--json", "assets")&.fetch("assets") || []).map { _1["name"] }
+
+if (THRUSTER_ASSETS - attached).empty?
+  info "already attached"
+else
+  wait_until("#{THRUSTER_PRO_REPO} #{thruster_tag} binaries") do
+    runs = gh_json("run", "list", "-R", THRUSTER_PRO_REPO, "--workflow", "release-pro.yml", "--branch", thruster_tag,
+      "--json", "status,conclusion,url", "-L", "1") || []
+    run = runs.first
+    abort "Thruster Pro workflow failed: #{run["url"]}" if run && run["status"] == "completed" && run["conclusion"] != "success"
+
+    assets = (gh_json("release", "view", thruster_tag, "-R", THRUSTER_PRO_REPO, "--json", "assets")&.fetch("assets") || []).map { _1["name"] }
+    (THRUSTER_ASSETS - assets).empty?
+  end
+
+  Dir.mktmpdir("anycable-release") do |tmp|
+    sh "gh", "release", "download", thruster_tag, "-R", THRUSTER_PRO_REPO, "-D", tmp, "--pattern", "anycable-thruster-*"
+    sh "gh", "release", "upload", tag, "-R", PRO_RELEASES_REPO, "--clobber", *THRUSTER_ASSETS.map { File.join(tmp, _1) }
+  end
+end
+
+say "Done: #{tag}#{" (dry run)" if $dry_run}"
