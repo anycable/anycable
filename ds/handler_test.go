@@ -149,6 +149,24 @@ func TestDSHandler_GET(t *testing.T) {
 		assert.Equal(t, "[]", w.Body.String())
 	})
 
+	t.Run("catch-up with offset 0 reads from the start", func(t *testing.T) {
+		// "0" is the offset HEAD returns for a stream with no messages yet
+		brk.On("Peak", "zero-stream").Return(nil, nil)
+		brk.
+			On("HistorySince", "zero-stream", int64(0)).
+			Return([]common.StreamMessage{
+				{Data: `{"id":1}`, Offset: 1, Epoch: "epoch1"},
+			}, nil)
+
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest("GET", "/ds/zero-stream?offset=0", nil)
+
+		handler.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, `[{"id":1}]`, w.Body.String())
+	})
+
 	t.Run("catch-up with valid offset", func(t *testing.T) {
 		brk.
 			On("HistoryFrom", "test-stream", "epoch1", uint64(10)).
