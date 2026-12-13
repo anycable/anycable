@@ -102,6 +102,8 @@ func TestStreamMessageToReplyFor(t *testing.T) {
 		reply := sm.ToReplyFor("test_channel")
 
 		assert.JSONEq(t, `{"sender_id":2675291807195071852,"name":"test"}`, string(utils.ToJSON(reply.Message)))
+		// JSONEq decodes both sides into float64, so it can't tell a rounded id apart: check the digits too
+		assert.Contains(t, string(utils.ToJSON(reply.Message)), `"sender_id":2675291807195071852`)
 	})
 
 	t.Run("with trailing garbage", func(t *testing.T) {
