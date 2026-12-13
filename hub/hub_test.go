@@ -332,6 +332,19 @@ func TestSubscribeSession(t *testing.T) {
 		assert.Contains(t, received, "{\"identifier\":\"test_channel\",\"message\":\"hello twice\"}")
 		assert.Contains(t, received, "{\"identifier\":\"test_channel2\",\"message\":\"hello twice\"}")
 	})
+
+	t.Run("Unsubscribe one of the channels sharing a stream", func(t *testing.T) {
+		hub.UnsubscribeSession(session, "test", "test_channel")
+
+		hub.Broadcast("test", "\"hello once\"")
+
+		msg, err := session.Read()
+		assert.Nil(t, err)
+		assert.Equal(t, "{\"identifier\":\"test_channel2\",\"message\":\"hello once\"}", string(msg))
+
+		_, err = session.Read()
+		assert.NotNil(t, err)
+	})
 }
 
 func TestRemoteDisconnect(t *testing.T) {
