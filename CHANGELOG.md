@@ -2,6 +2,8 @@
 
 ## master
 
+- Sign Docker images published to Docker Hub with keyless [cosign](https://github.com/sigstore/cosign) (GitHub OIDC identity of the `release-docker.yml` workflow).
+
 ## 1.6.23 (2026-12-10)
 
 - Client-side session ID now includes a restore token (`<session id>--<restore token>`) for resumable sessions. 
