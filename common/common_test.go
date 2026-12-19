@@ -85,6 +85,49 @@ func TestPubSubMessageFromJSON(t *testing.T) {
 		assert.Equal(t, "bread-test", casted.Stream)
 		assert.Equal(t, "test", casted.Data)
 	})
+
+	t.Run("Batch broadcast message", func(t *testing.T) {
+		msg := []byte(`[{"stream":"bread-test","data":"test"}]`)
+
+		result, err := PubSubMessageFromJSON(msg)
+		assert.Nil(t, err)
+
+		casted, ok := result.([]*StreamMessage)
+		if assert.True(t, ok) && assert.Len(t, casted, 1) {
+			assert.Equal(t, "bread-test", casted[0].Stream)
+			assert.Equal(t, "test", casted[0].Data)
+		}
+
+		msg2 := []byte(`[{"stream":"bread-test","data":"test"},{"stream":"bread-test-2","data":"test-2"}]`)
+
+		result2, err := PubSubMessageFromJSON(msg2)
+		assert.Nil(t, err)
+
+		casted2, ok := result2.([]*StreamMessage)
+		if assert.True(t, ok) && assert.Len(t, casted2, 2) {
+			assert.Equal(t, "bread-test", casted2[0].Stream)
+			assert.Equal(t, "test", casted2[0].Data)
+			assert.Equal(t, "bread-test-2", casted2[1].Stream)
+			assert.Equal(t, "test-2", casted2[1].Data)
+		}
+	})
+
+	invalidBatches := []struct {
+		name string
+		raw  []byte
+	}{
+		{"null only", []byte(`[null]`)},
+		{"trailing null", []byte(`[{"stream":"bread-test","data":"test"},null]`)},
+		{"empty array", []byte(`[]`)},
+	}
+
+	for _, tc := range invalidBatches {
+		t.Run("Invalid batch/"+tc.name, func(t *testing.T) {
+			result, err := PubSubMessageFromJSON(tc.raw)
+			assert.Error(t, err)
+			assert.Nil(t, result)
+		})
+	}
 }
 
 func TestConfirmationMessage(t *testing.T) {
