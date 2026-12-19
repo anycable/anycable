@@ -578,8 +578,15 @@ func PubSubMessageFromJSON(raw []byte) (interface{}, error) {
 
 	batch := []*StreamMessage{}
 
-	if err := json.Unmarshal(raw, &batch); err == nil {
-		if len(batch) > 0 && batch[0].Stream != "" {
+	if err := json.Unmarshal(raw, &batch); err == nil && len(batch) > 0 {
+		hasNil := false
+		for _, el := range batch {
+			if el == nil {
+				hasNil = true
+				break
+			}
+		}
+		if !hasNil && batch[0].Stream != "" {
 			return batch, nil
 		}
 	}
