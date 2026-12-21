@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +17,6 @@ import (
 	"github.com/anycable/anycable-go/broadcast"
 	"github.com/anycable/anycable-go/broker"
 	"github.com/anycable/anycable-go/server"
-	"github.com/anycable/anycable-go/utils"
 )
 
 // Server manages the HTTP API server
@@ -242,5 +243,7 @@ func (s *Server) PresenceHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	w.Write(utils.ToJSON(info)) // nolint:errcheck,gosec
+	if err = jsonv2.MarshalWrite(w, info, json.DefaultOptionsV1()); err != nil {
+		s.log.Error("failed to write presence info", "stream", stream, "error", err)
+	}
 }

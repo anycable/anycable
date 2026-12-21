@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/md5" // #nosec G501
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -331,5 +332,7 @@ func (api *RestAPI) handleGetUsers(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	w.Write(utils.ToJSON(response)) // nolint:errcheck
+	if err = jsonv2.MarshalWrite(w, response, json.DefaultOptionsV1()); err != nil {
+		api.log.Error("failed to write channel users", "channel", channel, "error", err)
+	}
 }

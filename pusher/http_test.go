@@ -1,6 +1,7 @@
 package pusher
 
 import (
+	"bytes"
 	"context"
 	"crypto/md5" // #nosec G501
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/anycable/anycable-go/broker"
+	"github.com/anycable/anycable-go/common"
 	"github.com/anycable/anycable-go/mocks"
 	"github.com/pusher/pusher-http-go/v5"
 	"github.com/stretchr/testify/assert"
@@ -162,6 +164,67 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	c.n += n
 	return n, err
+}
+
+func TestGetUsersResponse(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		records []*common.PresenceEvent
+		want    string
+	}{
+		{"empty channel", nil, `{"users":[]}`},
+		{"channel with users", []*common.PresenceEvent{{ID: "<user>"}, {ID: "user-2"}}, `{"users":[{"id":"\u003cuser\u003e"},{"id":"user-2"}]}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			brk := mocks.NewBroker(t)
+			brk.On("SupportsPresence").Return(true)
+			brk.On("PresenceInfo", "presence-room").Return(&common.PresenceInfo{Records: tt.records}, nil)
+			config := NewConfig()
+			api := NewRestAPI(mocks.NewHandler(t), brk, &config, slog.Default())
+
+			req := httptest.NewRequest(http.MethodGet, "/channels/presence-room/users", nil)
+			rr := httptest.NewRecorder()
+			api.handleGetUsers(rr, req)
+
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
+			assert.Equal(t, tt.want, rr.Body.String())
+		})
+	}
+}
+
+type partialResponseWriter struct {
+	*httptest.ResponseRecorder
+	headerWrites int
+}
+
+func (w *partialResponseWriter) WriteHeader(status int) {
+	w.headerWrites++
+	w.ResponseRecorder.WriteHeader(status)
+}
+
+func (w *partialResponseWriter) Write(p []byte) (int, error) {
+	n, _ := w.ResponseRecorder.Write(p[:min(1, len(p))])
+	return n, io.ErrClosedPipe
+}
+
+func TestGetUsersWriteError(t *testing.T) {
+	brk := mocks.NewBroker(t)
+	brk.On("SupportsPresence").Return(true)
+	brk.On("PresenceInfo", "presence-room").Return(&common.PresenceInfo{}, nil)
+	var logs bytes.Buffer
+	config := NewConfig()
+	api := NewRestAPI(mocks.NewHandler(t), brk, &config, slog.New(slog.NewTextHandler(&logs, nil)))
+
+	req := httptest.NewRequest(http.MethodGet, "/channels/presence-room/users", nil)
+	w := &partialResponseWriter{ResponseRecorder: httptest.NewRecorder()}
+	api.handleGetUsers(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, 1, w.headerWrites)
+	assert.Equal(t, "{", w.Body.String())
+	assert.Contains(t, logs.String(), "failed to write channel users")
+	assert.Contains(t, logs.String(), io.ErrClosedPipe.Error())
 }
 
 func TestGetUsersIntegration(t *testing.T) {

@@ -2,6 +2,8 @@ package encoders
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 
 	"github.com/anycable/anycable-go/ws"
@@ -62,6 +64,10 @@ func (msg *CachedEncodedMessage) Fetch(id string, callback EncodingFunction) (*w
 
 func (msg *CachedEncodedMessage) MarshalJSON() ([]byte, error) {
 	return json.Marshal(msg.target)
+}
+
+func (msg *CachedEncodedMessage) MarshalJSONTo(enc *jsontext.Encoder) error {
+	return jsonv2.MarshalEncode(enc, msg.target)
 }
 
 func (msg *CachedEncodedMessage) LogValue() slog.Value {
