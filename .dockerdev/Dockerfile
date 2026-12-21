@@ -33,8 +33,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       vim \
       bash-completion
 
-# Install Claude CLI (used by `dip claude`).
-RUN curl -fsSL https://claude.ai/install.sh | bash
+# Install agent CLIs at runtime with dip install:agents.
 ENV PATH=/root/.local/bin:${PATH}
 ENV IS_SANDBOX=1
 

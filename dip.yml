@@ -52,6 +52,36 @@ interaction:
     service: app
     command: claude --dangerously-skip-permissions
 
+  codex:
+    description: Run OpenAI Codex CLI in the container
+    service: app
+    # Docker blocks the user namespaces required by Codex's Linux sandbox.
+    command: codex --sandbox danger-full-access
+
+  'install:claude':
+    description: Install or update Claude Code CLI
+    service: app
+    command: bash -o pipefail -lc 'curl -fsSL https://claude.ai/install.sh | bash'
+    compose_run_options: [no-deps]
+
+  'install:codex':
+    description: Install or update OpenAI Codex CLI
+    service: app
+    command: bash -o pipefail -lc 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+    compose_run_options: [no-deps]
+
+  'install:agents':
+    description: Install or update both agent CLIs
+    service: app
+    command: bash -o pipefail -lc 'curl -fsSL https://claude.ai/install.sh | bash && curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+    compose_run_options: [no-deps]
+
+  'claude:update':
+    description: Update Claude Code CLI
+    service: app
+    command: claude update
+    compose_run_options: [no-deps]
+
 provision:
   - '[[ "$RESET_DOCKER" == "true" ]] && echo "Re-creating the Docker env from scratch..." && dip compose down --volumes || echo "Re-provisioning the Docker env..."'
   - test -f .dockerdev/.claude.json || cp .dockerdev/.claude.json.example .dockerdev/.claude.json

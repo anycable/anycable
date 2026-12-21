@@ -5,7 +5,7 @@ x-app: &app
     args:
       GO_VERSION: '1.27'
       DISTRO_NAME: 'bookworm'
-  image: anycable-go-dev:1.1
+  image: anycable-go-dev:1.2
   environment: &env
     MRUBY_GO: 'false'
     GOPATH: /go
@@ -32,8 +32,10 @@ x-backend: &backend
     - history:/usr/local/hist
     # Claude state (sessions, settings.json, todos, project data) — named volume.
     - claude:/root/.claude
-    # Claude CLI binaries (~/.local/bin/claude -> ~/.local/share/claude/versions/X).
+    # Shared agent CLI binaries. Keep the existing volume name for installed Claude versions.
     - claude_cli:/root/.local
+    - codex:/root/.codex
+    - agent_cache:/root/.cache
     # Claude main config (auth tokens, project list) — bind-mounted so it persists
     # on the host and can be inspected/edited. Seeded by `dip provision` from
     # .claude.json.example.
@@ -42,6 +44,7 @@ x-backend: &backend
     <<: *env
     HISTFILE: /usr/local/hist/.bash_history
     CLAUDE_CODE_TMPDIR: /root/.claude/__tmp__
+    CODEX_HOME: /root/.codex
     EDITOR: vi
   depends_on:
     redis:
@@ -80,3 +83,5 @@ volumes:
   redis:
   claude:
   claude_cli:
+  codex:
+  agent_cache:
