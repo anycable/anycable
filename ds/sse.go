@@ -2,7 +2,6 @@ package ds
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 
 	"github.com/anycable/anycable-go/common"
@@ -40,7 +39,7 @@ func (e *SSEEncoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error) 
 	}
 
 	// Encode data event - wrap in array to match catchup format
-	dataJSON, err := json.Marshal(reply.Message)
+	dataJSON, err := encoders.MarshalJSON(reply.Message)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +57,7 @@ func (e *SSEEncoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error) 
 		control["upToDate"] = true
 	}
 
-	controlJSON, _ := json.Marshal(control)
+	controlJSON, _ := encoders.MarshalJSON(control)
 	payload += "\n\nevent: control\ndata:" + string(controlJSON)
 
 	return &ws.SentFrame{FrameType: ws.TextFrame, Payload: []byte(payload)}, nil
@@ -93,7 +92,7 @@ func EncodeSSEControlEvent(offset, cursor string, upToDate bool) []byte {
 		control["upToDate"] = true
 	}
 
-	controlJSON, _ := json.Marshal(control)
+	controlJSON, _ := encoders.MarshalJSON(control)
 
 	var buf bytes.Buffer
 	buf.WriteString("event: control\ndata:")

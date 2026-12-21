@@ -3,7 +3,6 @@ package ds
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -43,7 +42,7 @@ func (PollEncoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error) {
 		return nil, nil
 	}
 
-	dataJSON, err := json.Marshal(reply.Message)
+	dataJSON, err := encoders.MarshalJSON(reply.Message)
 	if err != nil {
 		return nil, err
 	}

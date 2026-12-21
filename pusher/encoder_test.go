@@ -2,7 +2,10 @@ package pusher
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +18,46 @@ import (
 const identifier = `{"channel":"$pusher","stream":"pucha"}`
 const privateIdentifier = `{"channel":"$pusher","stream":"private-party"}`
 const presenceIdentifier = `{"channel":"$pusher","stream":"presence-chat"}`
+
+func TestPusherJSONOmissionCompatibility(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		data any
+		want string
+	}{
+		{"nil", nil, ""},
+		{"empty string", "", `,"data":""`},
+		{"empty object", map[string]any{}, `,"data":{}`},
+		{"empty array", []any{}, `,"data":[]`},
+		{"raw empty object", jsontext.Value(`{}`), `,"data":{}`},
+		{"false", false, `,"data":false`},
+		{"zero", 0, `,"data":0`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			msg := &PusherMessage{Event: "custom-event", Data: tt.data}
+			want := `{"event":"custom-event"` + tt.want + `}`
+
+			v1, err := json.Marshal(msg)
+			require.NoError(t, err)
+			assert.Equal(t, want, string(v1))
+
+			v2, err := jsonv2.Marshal(msg)
+			require.NoError(t, err)
+			assert.Equal(t, want, string(v2))
+
+			presence := &PusherPresenceData{UserId: "42", UserInfo: tt.data}
+			want = `{"user_id":"42"` + strings.Replace(tt.want, `"data"`, `"user_info"`, 1) + `}`
+
+			v1, err = json.Marshal(presence)
+			require.NoError(t, err)
+			assert.Equal(t, want, string(v1))
+
+			v2, err = jsonv2.Marshal(presence)
+			require.NoError(t, err)
+			assert.Equal(t, want, string(v2))
+		})
+	}
+}
 
 func TestPusherEncode(t *testing.T) {
 	coder := NewEncoder()

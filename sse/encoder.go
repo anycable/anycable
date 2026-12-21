@@ -8,7 +8,6 @@ import (
 
 	"github.com/anycable/anycable-go/common"
 	"github.com/anycable/anycable-go/encoders"
-	"github.com/anycable/anycable-go/utils"
 	"github.com/anycable/anycable-go/ws"
 )
 
@@ -60,7 +59,7 @@ func (e *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error) {
 		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: []byte(CommentPing)}, nil
 	}
 
-	b, err := json.Marshal(&msg)
+	b, err := encoders.MarshalJSON(&msg)
 	if err != nil {
 		panic("Failed to build JSON 😲")
 	}
@@ -75,7 +74,7 @@ func (e *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error) {
 		if replyStr, ok := reply.Message.(string); ok {
 			data = replyStr
 		} else {
-			data = string(utils.ToJSON(reply.Message))
+			data = string(encoders.ToJSON(reply.Message))
 		}
 		payload = encodeSSEData(data)
 	} else {

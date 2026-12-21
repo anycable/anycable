@@ -48,8 +48,12 @@ func TestCachedEncodedMessageMarshalJSON(t *testing.T) {
 		"",
 		map[string]any{},
 		[]any{},
+		map[string]any(nil),
+		[]any(nil),
+		"\xff",
 		map[string]any{"z": "<tag>", "a": json.Number("2675291807195071852")},
 		jsontext.Value(` { "z": 2675291807195071852, "a": "\u0061<&>" } `),
+		jsontext.Value(`{"dup":1,"dup":2}`),
 	} {
 		msg := &common.Reply{Identifier: "channel", Message: payload}
 		cached := NewCachedEncodedMessage(msg)

@@ -48,7 +48,7 @@ const PongPayload = "{\"event\":\"pusher:pong\"}"
 
 type PusherMessage struct {
 	Event   string      `json:"event"`
-	Data    interface{} `json:"data,omitempty"`
+	Data    interface{} `json:"data,omitzero"`
 	Channel string      `json:"channel,omitempty"`
 }
 
@@ -99,7 +99,7 @@ type PusherConnectionData struct {
 
 type PusherPresenceData struct {
 	UserId   string      `json:"user_id"`
-	UserInfo interface{} `json:"user_info,omitempty"`
+	UserInfo interface{} `json:"user_info,omitzero"`
 }
 
 type errorCode = int
@@ -125,7 +125,7 @@ func (msg *PusherMessage) DataString() (string, error) {
 		return str, nil
 	}
 
-	jsonStr, err := json.Marshal(msg.Data)
+	jsonStr, err := encoders.MarshalJSON(msg.Data)
 	if err != nil {
 		return "", err
 	}
@@ -168,7 +168,7 @@ func (pusher *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error
 			errorMsg.Code = errorUnauthorized
 		}
 
-		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: utils.ToJSON(PusherMessage{Event: ErrorType, Data: errorMsg})}, nil
+		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: encoders.ToJSON(PusherMessage{Event: ErrorType, Data: errorMsg})}, nil
 	}
 
 	r, ok := msg.(*common.Reply)
@@ -199,13 +199,13 @@ func (pusher *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error
 			Channel: channel,
 			Data:    data,
 		}
-		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: utils.ToJSON(pusherMsg)}, nil
+		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: encoders.ToJSON(pusherMsg)}, nil
 	}
 
 	if r.Type == common.RejectedType {
 		errorMsg := PusherErrorData{Message: "rejected", Code: errorUnauthorized}
 
-		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: utils.ToJSON(PusherMessage{Event: ErrorType, Data: errorMsg})}, nil
+		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: encoders.ToJSON(PusherMessage{Event: ErrorType, Data: errorMsg})}, nil
 	}
 
 	if r.Type == common.WelcomeType {
@@ -215,9 +215,9 @@ func (pusher *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error
 		}
 		pusherMsg := PusherMessage{
 			Event: ConnectionEstablishedType,
-			Data:  string(utils.ToJSON(connectionData)),
+			Data:  string(encoders.ToJSON(connectionData)),
 		}
-		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: utils.ToJSON(pusherMsg)}, nil
+		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: encoders.ToJSON(pusherMsg)}, nil
 	}
 
 	if r.Type == common.PresenceType {
@@ -252,11 +252,11 @@ func (pusher *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error
 
 		pusherMsg := PusherMessage{
 			Event:   pusherEvent,
-			Data:    string(utils.ToJSON(presenceData)),
+			Data:    string(encoders.ToJSON(presenceData)),
 			Channel: channel,
 		}
 
-		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: utils.ToJSON(pusherMsg)}, nil
+		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: encoders.ToJSON(pusherMsg)}, nil
 	}
 
 	channel, err := identifierToChannel(r.Identifier)
@@ -288,7 +288,7 @@ func (pusher *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error
 		Data:    eventData,
 	}
 
-	return &ws.SentFrame{FrameType: ws.TextFrame, Payload: utils.ToJSON(pusherMsg)}, nil
+	return &ws.SentFrame{FrameType: ws.TextFrame, Payload: encoders.ToJSON(pusherMsg)}, nil
 }
 
 func (pusher *Encoder) EncodeTransmission(raw string) (*ws.SentFrame, error) {

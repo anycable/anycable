@@ -272,3 +272,45 @@ func TestMessageJSONSerialization(t *testing.T) {
 	assert.Equal(t, msg.History.Streams["1"], HistoryPosition{Epoch: "test", Offset: 14})
 	assert.Equal(t, msg.History.Streams["2"], HistoryPosition{Epoch: "test", Offset: 42})
 }
+
+func TestMessageJSONOmissionCompatibility(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  any
+		want string
+	}{
+		{"reply without payload", &Reply{Identifier: "channel"}, `{"identifier":"channel"}`},
+		{"reply with empty string", &Reply{Identifier: "channel", Message: ""}, `{"identifier":"channel","message":""}`},
+		{"reply with empty object", &Reply{Identifier: "channel", Message: map[string]any{}}, `{"identifier":"channel","message":{}}`},
+		{"reply with empty array", &Reply{Identifier: "channel", Message: []any{}}, `{"identifier":"channel","message":[]}`},
+		{"reply with raw empty object", &Reply{Identifier: "channel", Message: jsontext.Value(`{}`)}, `{"identifier":"channel","message":{}}`},
+		{"reply with raw empty array", &Reply{Identifier: "channel", Message: jsontext.Value(`[]`)}, `{"identifier":"channel","message":[]}`},
+		{"reply with false payload", &Reply{Identifier: "channel", Message: false}, `{"identifier":"channel","message":false}`},
+		{"reply with zero payload", &Reply{Identifier: "channel", Message: 0}, `{"identifier":"channel","message":0}`},
+		{"reply with nil pointer payload", &Reply{Identifier: "channel", Message: (*string)(nil)}, `{"identifier":"channel","message":null}`},
+		{"reply with restoration fields", &Reply{Reconnect: true, Offset: 42, Restored: true, RestoredIDs: []string{"id"}}, `{"reconnect":true,"offset":42,"restored":true,"restored_ids":["id"]}`},
+		{"reply with empty restored IDs", &Reply{RestoredIDs: []string{}}, `{}`},
+		{"reply with presence", &Reply{Presence: &PresenceEvent{ID: "42", Info: map[string]any{}}}, `{"presence":{"info":{},"id":"42"}}`},
+		{"ping without payload", &PingMessage{Type: PingType}, `{"type":"ping"}`},
+		{"ping with empty payload", &PingMessage{Type: PingType, Message: ""}, `{"type":"ping","message":""}`},
+		{"disconnect without reconnect", NewDisconnectMessage("unauthorized", false), `{"type":"disconnect","reason":"unauthorized","reconnect":false}`},
+		{"stream without metadata", &StreamMessage{Stream: "s", Data: "{}"}, `{"stream":"s","data":"{}"}`},
+		{"stream with empty metadata", &StreamMessage{Stream: "s", Data: "{}", Meta: &StreamMessageMetadata{}}, `{"stream":"s","data":"{}","meta":{}}`},
+		{"stream with metadata and offset", &StreamMessage{Stream: "s", Data: "{}", Meta: &StreamMessageMetadata{Transient: true}, Offset: 42, Epoch: "test"}, `{"stream":"s","data":"{}","meta":{"transient":true},"offset":42,"epoch":"test"}`},
+		{"presence without records", &PresenceInfo{Records: []*PresenceEvent{}}, `{"total":0}`},
+		{"history with streams", &HistoryRequest{Streams: map[string]HistoryPosition{"s": {}}}, `{"streams":{"s":{"epoch":"","offset":0}}}`},
+		{"command without history", &Message{Command: "subscribe", Identifier: "channel"}, `{"command":"subscribe","identifier":"channel"}`},
+		{"command with empty data", &Message{Command: "subscribe", Data: "", History: HistoryRequest{Since: 42}}, `{"command":"subscribe","identifier":"","data":"","history":{"since":42}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v1, err := json.Marshal(tt.msg)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(v1))
+
+			v2, err := jsonv2.Marshal(tt.msg)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(v2))
+		})
+	}
+}

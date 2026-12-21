@@ -234,7 +234,7 @@ func (c *ConnectResult) ToCallResult() *CallResult {
 
 type PresenceEvent struct {
 	Type string      `json:"type,omitempty"`
-	Info interface{} `json:"info,omitempty"`
+	Info interface{} `json:"info,omitzero"`
 	ID   string      `json:"id"`
 }
 
@@ -317,7 +317,7 @@ func (hp *HistoryPosition) LogValue() slog.Value {
 // which we should return the messages for the current streams
 type HistoryRequest struct {
 	// Since is UTC timestamp in ms
-	Since int64 `json:"since,omitempty"`
+	Since int64 `json:"since,omitzero"`
 	// Streams contains the information of last offsets/epoch received for a particular stream
 	Streams map[string]HistoryPosition `json:"streams,omitempty"`
 }
@@ -334,9 +334,9 @@ func (hr *HistoryRequest) LogValue() slog.Value {
 type Message struct {
 	Command    string         `json:"command"`
 	Identifier string         `json:"identifier"`
-	Data       interface{}    `json:"data,omitempty"`
-	History    HistoryRequest `json:"history,omitempty"`
-	Presence   *PresenceEvent `json:"presence,omitempty"`
+	Data       interface{}    `json:"data,omitzero"`
+	History    HistoryRequest `json:"history,omitzero"`
+	Presence   *PresenceEvent `json:"presence,omitzero"`
 }
 
 func (m *Message) LogValue() slog.Value {
@@ -359,7 +359,7 @@ type StreamMessageMetadata struct {
 	// BroadcastType defines the message type to be used for messages sent to clients
 	BroadcastType string `json:"broadcast_type,omitempty"`
 	// Transient defines whether this message should be stored in the history
-	Transient bool `json:"transient,omitempty"`
+	Transient bool `json:"transient,omitzero"`
 }
 
 func (smm *StreamMessageMetadata) LogValue() slog.Value {
@@ -386,10 +386,10 @@ func (smm *StreamMessageMetadata) ExcludeSocketSID() string {
 type StreamMessage struct {
 	Stream string                 `json:"stream"`
 	Data   string                 `json:"data"`
-	Meta   *StreamMessageMetadata `json:"meta,omitempty"`
+	Meta   *StreamMessageMetadata `json:"meta,omitzero"`
 
 	// Offset is the position of this message in the stream
-	Offset uint64 `json:"offset,omitempty"`
+	Offset uint64 `json:"offset,omitzero"`
 	// Epoch is the uniq ID of the current storage state
 	Epoch string `json:"epoch,omitempty"`
 }
@@ -508,7 +508,7 @@ func (m *RemoteDisconnectMessage) LogValue() slog.Value {
 // PingMessage represents a server ping
 type PingMessage struct {
 	Type    string      `json:"type"`
-	Message interface{} `json:"message,omitempty"`
+	Message interface{} `json:"message,omitzero"`
 }
 
 func (p *PingMessage) LogValue() slog.Value {
@@ -543,15 +543,15 @@ func NewDisconnectMessage(reason string, reconnect bool) *DisconnectMessage {
 type Reply struct {
 	Type        string         `json:"type,omitempty"`
 	Identifier  string         `json:"identifier,omitempty"`
-	Message     interface{}    `json:"message,omitempty"`
-	Presence    *PresenceEvent `json:"presence,omitempty"`
+	Message     interface{}    `json:"message,omitzero"`
+	Presence    *PresenceEvent `json:"presence,omitzero"`
 	Reason      string         `json:"reason,omitempty"`
-	Reconnect   bool           `json:"reconnect,omitempty"`
+	Reconnect   bool           `json:"reconnect,omitzero"`
 	StreamID    string         `json:"stream_id,omitempty"`
 	Epoch       string         `json:"epoch,omitempty"`
-	Offset      uint64         `json:"offset,omitempty"`
+	Offset      uint64         `json:"offset,omitzero"`
 	Sid         string         `json:"sid,omitempty"`
-	Restored    bool           `json:"restored,omitempty"`
+	Restored    bool           `json:"restored,omitzero"`
 	RestoredIDs []string       `json:"restored_ids,omitempty"`
 }
 

@@ -1,10 +1,13 @@
 package encoders
 
 import (
+	"encoding/json"
+	"encoding/json/jsontext"
 	"testing"
 
 	"github.com/anycable/anycable-go/common"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestJSONEncoder(t *testing.T) {
@@ -41,4 +44,37 @@ func TestJSONEncoder(t *testing.T) {
 		assert.Equal(t, actual.Identifier, "test_channel")
 		assert.Equal(t, actual.Data, "hello")
 	})
+}
+
+func TestJSONEncoderWireCompatibility(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload any
+		want    string
+	}{
+		{"nil map", map[string]any(nil), `null`},
+		{"nil slice", []any(nil), `null`},
+		{"map order and escaping", map[string]string{"z": "<tag>", "a": "first"}, `{"a":"first","z":"\u003ctag\u003e"}`},
+		{"invalid UTF-8", "\xff", "\"\uFFFD\""},
+		{"raw duplicate names", jsontext.Value(`{"x":1,"x":2}`), `{"x":1,"x":2}`},
+		{"application struct", struct {
+			False bool   `json:"false,omitempty"`
+			Zero  int    `json:"zero,omitempty"`
+			Empty any    `json:"empty,omitempty"`
+			ID    string `json:"id"`
+		}{Empty: []any{}, ID: "42"}, `{"empty":[],"id":"42"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msg := &common.Reply{Identifier: "channel", Message: tt.payload}
+			want := `{"identifier":"channel","message":` + tt.want + `}`
+			legacy, err := json.Marshal(msg)
+			require.NoError(t, err)
+			assert.Equal(t, want, string(legacy))
+
+			frame, err := (JSON{}).Encode(msg)
+			require.NoError(t, err)
+			assert.Equal(t, want, string(frame.Payload))
+		})
+	}
 }
