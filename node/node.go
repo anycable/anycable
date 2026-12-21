@@ -214,7 +214,6 @@ func (n *Node) HandleCommand(s *Session, msg *common.Message) (err error) {
 // HandleBroadcast parses incoming broadcast message, record it and re-transmit to other nodes
 func (n *Node) HandleBroadcast(raw []byte) error {
 	msg, err := common.PubSubMessageFromJSON(raw)
-
 	if err != nil {
 		n.metrics.CounterIncrement(metricsUnknownBroadcast)
 		n.log.Warn("failed to parse pubsub message", "data", logger.CompactValue(raw), "error", err)
@@ -227,10 +226,10 @@ func (n *Node) HandleBroadcast(raw []byte) error {
 	case common.StreamMessage:
 		n.log.Debug("handle broadcast message", "payload", &v)
 		return n.broker.HandleBroadcast(&v)
-	case []*common.StreamMessage:
+	case []common.StreamMessage:
 		n.log.Debug("handle batch-broadcast message", "payload", &v)
 		for _, el := range v {
-			if batchErr := n.broker.HandleBroadcast(el); batchErr != nil {
+			if batchErr := n.broker.HandleBroadcast(&el); batchErr != nil {
 				return errorx.Decorate(batchErr, "failed to broadcast batch")
 			}
 		}
@@ -245,7 +244,6 @@ func (n *Node) HandleBroadcast(raw []byte) error {
 // HandlePubSub parses incoming pubsub message and broadcast it to all clients (w/o using a broker)
 func (n *Node) HandlePubSub(raw []byte) {
 	msg, err := common.PubSubMessageFromJSON(raw)
-
 	if err != nil {
 		n.metrics.CounterIncrement(metricsUnknownBroadcast)
 		n.log.Warn("failed to parse pubsub message", "data", logger.CompactValue(raw), "error", err)
@@ -255,9 +253,9 @@ func (n *Node) HandlePubSub(raw []byte) {
 	switch v := msg.(type) {
 	case common.StreamMessage:
 		n.Broadcast(&v)
-	case []*common.StreamMessage:
+	case []common.StreamMessage:
 		for _, el := range v {
-			n.Broadcast(el)
+			n.Broadcast(&el)
 		}
 	case common.RemoteCommandMessage:
 		n.ExecuteRemoteCommand(&v)
@@ -296,7 +294,6 @@ func (n *Node) Shutdown(ctx context.Context) (err error) {
 
 	if n.disconnector != nil {
 		err := n.disconnector.Shutdown(ctx)
-
 		if err != nil {
 			n.log.Warn("failed to shutdown disconnector gracefully", "error", err)
 		}
@@ -304,7 +301,6 @@ func (n *Node) Shutdown(ctx context.Context) (err error) {
 
 	if n.controller != nil {
 		err := n.controller.Shutdown()
-
 		if err != nil {
 			n.log.Warn("failed to shutdown controller gracefully", "error", err)
 		}
@@ -458,7 +454,6 @@ func (n *Node) TryRestoreSession(s *Session) (restored bool) {
 	}
 
 	cached_session, err := n.broker.RestoreSession(prev_sid)
-
 	if err != nil {
 		s.Log.Error("failed to fetch session cache", "old_sid", prev_sid, "error", err)
 		return false
@@ -475,7 +470,6 @@ func (n *Node) TryRestoreSession(s *Session) (restored bool) {
 	}
 
 	entry, err := decodeCacheEntry(cached_session)
-
 	if err != nil {
 		s.Log.Error("failed to decode session cache", "old_sid", prev_sid, "error", err)
 		return false
@@ -488,7 +482,6 @@ func (n *Node) TryRestoreSession(s *Session) (restored bool) {
 
 	// Restore tokens are single-use
 	moved, err := n.broker.MoveSession(prev_sid)
-
 	if err != nil {
 		s.Log.Error("failed to move restored session cache", "old_sid", prev_sid, "error", err)
 		return false
@@ -500,7 +493,6 @@ func (n *Node) TryRestoreSession(s *Session) (restored bool) {
 	}
 
 	err = s.restoreFromCacheEntry(entry)
-
 	if err != nil {
 		s.Log.Error("failed to restore session from cache", "old_sid", prev_sid, "error", err)
 		return false
@@ -764,7 +756,6 @@ func (n *Node) retreiveHistory(history *common.HistoryRequest, streams []string)
 
 			if ok {
 				streamBacklog, err := n.broker.HistoryFrom(stream, pos.Epoch, pos.Offset)
-
 				if err != nil {
 					return nil, err
 				}
@@ -777,7 +768,6 @@ func (n *Node) retreiveHistory(history *common.HistoryRequest, streams []string)
 
 		if history.Since > 0 {
 			streamBacklog, err := n.broker.HistorySince(stream, history.Since)
-
 			if err != nil {
 				return nil, err
 			}
@@ -1010,7 +1000,6 @@ func (n *Node) DisconnectNow(s *Session) error {
 		ids,
 		sessionSubscriptions,
 	)
-
 	if err != nil {
 		s.Log.Error("controller disconnect failed", "error", err)
 	}

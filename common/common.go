@@ -3,8 +3,11 @@ package common
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"log/slog"
+	"reflect"
 	"strings"
 
 	"github.com/anycable/anycable-go/logger"
@@ -566,29 +569,29 @@ func (r *Reply) GetType() string {
 	return r.Type
 }
 
-// PubSubMessageFromJSON takes raw JSON byte array and return the corresponding struct
-func PubSubMessageFromJSON(raw []byte) (interface{}, error) {
-	smsg := StreamMessage{}
+var batchUnmarshalers = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(dec *jsontext.Decoder, _ *StreamMessage) error {
+	if k := dec.PeekKind(); k == jsontext.KindNull {
+		return &jsonv2.SemanticError{JSONKind: k, GoType: reflect.TypeFor[StreamMessage]()}
+	}
+	return errors.ErrUnsupported
+}))
 
-	if err := json.Unmarshal(raw, &smsg); err == nil {
-		if smsg.Stream != "" {
-			return smsg, nil
+// PubSubMessageFromJSON decodes a broadcast, a batch of broadcasts, or a remote command.
+func PubSubMessageFromJSON(raw []byte) (interface{}, error) {
+	if jsontext.Value(raw).Kind() == jsontext.KindBeginArray {
+		var batch []StreamMessage
+		if err := jsonv2.Unmarshal(raw, &batch, batchUnmarshalers); err != nil {
+			return nil, err
 		}
+		if len(batch) == 0 || batch[0].Stream == "" {
+			return nil, errors.New("invalid publication format")
+		}
+		return batch, nil
 	}
 
-	batch := []*StreamMessage{}
-
-	if err := json.Unmarshal(raw, &batch); err == nil && len(batch) > 0 {
-		hasNil := false
-		for _, el := range batch {
-			if el == nil {
-				hasNil = true
-				break
-			}
-		}
-		if !hasNil && batch[0].Stream != "" {
-			return batch, nil
-		}
+	smsg := StreamMessage{}
+	if err := json.Unmarshal(raw, &smsg); err == nil && smsg.Stream != "" {
+		return smsg, nil
 	}
 
 	rmsg := RemoteCommandMessage{}

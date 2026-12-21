@@ -2,6 +2,8 @@ package common
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"testing"
 
 	"github.com/anycable/anycable-go/utils"
@@ -92,7 +94,7 @@ func TestPubSubMessageFromJSON(t *testing.T) {
 		result, err := PubSubMessageFromJSON(msg)
 		assert.Nil(t, err)
 
-		casted, ok := result.([]*StreamMessage)
+		casted, ok := result.([]StreamMessage)
 		if assert.True(t, ok) && assert.Len(t, casted, 1) {
 			assert.Equal(t, "bread-test", casted[0].Stream)
 			assert.Equal(t, "test", casted[0].Data)
@@ -103,7 +105,7 @@ func TestPubSubMessageFromJSON(t *testing.T) {
 		result2, err := PubSubMessageFromJSON(msg2)
 		assert.Nil(t, err)
 
-		casted2, ok := result2.([]*StreamMessage)
+		casted2, ok := result2.([]StreamMessage)
 		if assert.True(t, ok) && assert.Len(t, casted2, 2) {
 			assert.Equal(t, "bread-test", casted2[0].Stream)
 			assert.Equal(t, "test", casted2[0].Data)
@@ -112,11 +114,22 @@ func TestPubSubMessageFromJSON(t *testing.T) {
 		}
 	})
 
+	t.Run("Null in the middle of a batch", func(t *testing.T) {
+		result, err := PubSubMessageFromJSON([]byte(` [{"stream":"one"},null,{"stream":"two"}]`))
+		assert.Nil(t, result)
+		var semanticErr *jsonv2.SemanticError
+		if assert.ErrorAs(t, err, &semanticErr) {
+			assert.Equal(t, jsontext.KindNull, semanticErr.JSONKind)
+			assert.Equal(t, jsontext.Pointer("/1"), semanticErr.JSONPointer)
+		}
+	})
+
 	invalidBatches := []struct {
 		name string
 		raw  []byte
 	}{
 		{"null only", []byte(`[null]`)},
+		{"leading null", []byte(`[null,{"stream":"bread-test"}]`)},
 		{"trailing null", []byte(`[{"stream":"bread-test","data":"test"},null]`)},
 		{"empty array", []byte(`[]`)},
 	}
@@ -124,7 +137,7 @@ func TestPubSubMessageFromJSON(t *testing.T) {
 	for _, tc := range invalidBatches {
 		t.Run("Invalid batch/"+tc.name, func(t *testing.T) {
 			result, err := PubSubMessageFromJSON(tc.raw)
-			assert.Error(t, err)
+			assert.Errorf(t, err, "got batch %v", result)
 			assert.Nil(t, result)
 		})
 	}
