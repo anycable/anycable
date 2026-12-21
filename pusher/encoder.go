@@ -177,6 +177,11 @@ func (pusher *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error
 		return nil, fmt.Errorf("unknown message type: %v", msg)
 	}
 
+	message, decodeErr := r.DecodedMessage()
+	if decodeErr != nil {
+		return nil, decodeErr
+	}
+
 	if r.Type == common.ConfirmedType {
 		channel, err := identifierToChannel(r.Identifier)
 		if err != nil {
@@ -185,8 +190,8 @@ func (pusher *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error
 
 		var data interface{}
 		data = "{}" // empty JSON
-		if r.Message != nil {
-			data = r.Message
+		if message != nil {
+			data = message
 		}
 
 		pusherMsg := PusherMessage{
@@ -216,9 +221,9 @@ func (pusher *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error
 	}
 
 	if r.Type == common.PresenceType {
-		presenceEvent, ok := r.Message.(map[string]interface{})
+		presenceEvent, ok := message.(map[string]interface{})
 		if !ok {
-			return nil, fmt.Errorf("failed to encode presence event: %v", r.Message)
+			return nil, fmt.Errorf("failed to encode presence event: %v", message)
 		}
 
 		userID, ok := presenceEvent["id"].(string)
@@ -260,9 +265,9 @@ func (pusher *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error
 	}
 
 	eventName := ""
-	eventData := r.Message
+	eventData := message
 
-	if m, ok := r.Message.(map[string]interface{}); ok {
+	if m, ok := message.(map[string]interface{}); ok {
 		if event, exists := m["event"]; exists {
 			if eventStr, ok := event.(string); ok {
 				eventName = eventStr

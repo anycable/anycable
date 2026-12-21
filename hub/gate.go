@@ -131,6 +131,7 @@ func (g *Gate) performBroadcast(streamMsg *common.StreamMessage) {
 	buf := make(map[string]encoders.EncodedMessage)
 
 	var bdata encoders.EncodedMessage
+	var reply *common.Reply
 
 	g.mu.RLock()
 	rows := createStreamSessionsSnapshot(g.streams[stream])
@@ -149,22 +150,22 @@ func (g *Gate) performBroadcast(streamMsg *common.StreamMessage) {
 		if msg, ok := buf[row.id]; ok {
 			bdata = msg
 		} else {
-			bdata = buildMessage(streamMsg, row.id)
+			if reply == nil {
+				reply = streamMsg.ToReplyFor(row.id)
+				if streamMsg.Meta != nil {
+					reply.Type = streamMsg.Meta.BroadcastType
+				}
+				bdata = encoders.NewCachedEncodedMessage(reply)
+			} else {
+				message := *reply
+				message.Identifier = row.id
+				bdata = encoders.NewCachedEncodedMessage(&message)
+			}
 			buf[row.id] = bdata
 		}
 
 		row.session.Send(bdata)
 	}
-}
-
-func buildMessage(msg *common.StreamMessage, identifier string) encoders.EncodedMessage {
-	reply := msg.ToReplyFor(identifier)
-
-	if msg.Meta != nil {
-		reply.Type = msg.Meta.BroadcastType
-	}
-
-	return encoders.NewCachedEncodedMessage(reply)
 }
 
 type sessionStreamRow[T comparable] struct {

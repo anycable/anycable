@@ -40,16 +40,16 @@ func TestPollEncoder_Encode(t *testing.T) {
 	})
 
 	t.Run("encodes reply with offset and epoch", func(t *testing.T) {
-		reply := &common.Reply{
-			Message: map[string]interface{}{"data": "test"},
-			Offset:  123,
-			Epoch:   "epoch1",
-		}
+		reply := (&common.StreamMessage{
+			Data:   `{"data":2675291807195071852}`,
+			Offset: 123,
+			Epoch:  "epoch1",
+		}).ToReplyFor("test")
 		frame, err := encoder.Encode(reply)
 
 		require.NoError(t, err)
 		require.NotNil(t, frame)
-		assert.Equal(t, "123::epoch1\n{\"data\":\"test\"}", string(frame.Payload))
+		assert.Equal(t, "123::epoch1\n{\"data\":2675291807195071852}", string(frame.Payload))
 	})
 }
 

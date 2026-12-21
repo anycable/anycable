@@ -537,7 +537,7 @@ func TestHistory(t *testing.T) {
 		},
 		{
 			Stream: "streamo",
-			Data:   "buona sera",
+			Data:   `{"z":2675291807195071852,"a":[1,2]}`,
 			Offset: 23,
 			Epoch:  "test",
 		},
@@ -568,7 +568,7 @@ func TestHistory(t *testing.T) {
 
 		history := []string{
 			"{\"identifier\":\"test_channel\",\"message\":\"ciao\",\"stream_id\":\"streamo\",\"epoch\":\"test\",\"offset\":22}",
-			"{\"identifier\":\"test_channel\",\"message\":\"buona sera\",\"stream_id\":\"streamo\",\"epoch\":\"test\",\"offset\":23}",
+			`{"identifier":"test_channel","message":{"z":2675291807195071852,"a":[1,2]},"stream_id":"streamo","epoch":"test","offset":23}`,
 		}
 
 		for _, msg := range history {
@@ -623,7 +623,7 @@ func TestHistory(t *testing.T) {
 
 		history := []string{
 			"{\"identifier\":\"test_channel\",\"message\":\"ciao\",\"stream_id\":\"streamo\",\"epoch\":\"test\",\"offset\":22}",
-			"{\"identifier\":\"test_channel\",\"message\":\"buona sera\",\"stream_id\":\"streamo\",\"epoch\":\"test\",\"offset\":23}",
+			`{"identifier":"test_channel","message":{"z":2675291807195071852,"a":[1,2]},"stream_id":"streamo","epoch":"test","offset":23}`,
 			"{\"identifier\":\"test_channel\",\"message\":\"zer0\",\"stream_id\":\"emptissimo\",\"epoch\":\"test_zero\",\"offset\":2}",
 		}
 

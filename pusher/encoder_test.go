@@ -202,6 +202,38 @@ func TestPusherEncode(t *testing.T) {
 	})
 }
 
+func TestPusherEncodeBroadcast(t *testing.T) {
+	coder := NewEncoder()
+	tests := []struct {
+		name string
+		data string
+		kind string
+		want string
+	}{
+		{"event with large number", `{"event":"custom-event","data":{"id":2675291807195071852}}`, "", `{"event":"custom-event","data":{"id":2675291807195071852},"channel":"pucha"}`},
+		{"event with null data", `{"event":"custom-event","data":null}`, "", `{"event":"custom-event","channel":"pucha"}`},
+		{"event without data", `{"event":"custom-event","id":2675291807195071852}`, "", `{"event":"custom-event","data":{"event":"custom-event","id":2675291807195071852},"channel":"pucha"}`},
+		{"presence join", `{"type":"join","id":"42","info":{"id":2675291807195071852}}`, common.PresenceType, `{"event":"pusher_internal:member_added","data":"{\"user_id\":\"42\",\"user_info\":{\"id\":2675291807195071852}}","channel":"pucha"}`},
+		{"presence leave", `{"type":"leave","id":"42"}`, common.PresenceType, `{"event":"pusher_internal:member_removed","data":"{\"user_id\":\"42\"}","channel":"pucha"}`},
+		{"malformed presence", `{"type":"join","id":42}`, common.PresenceType, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reply := (&common.StreamMessage{Data: tt.data}).ToReplyFor(identifier)
+			reply.Type = tt.kind
+			actual, err := coder.Encode(reply)
+			if tt.want == "" {
+				require.Error(t, err)
+				assert.Nil(t, actual)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, actual)
+			assert.Equal(t, tt.want, string(actual.Payload))
+		})
+	}
+}
+
 func TestPusherEncodeTransmission(t *testing.T) {
 	coder := NewEncoder()
 

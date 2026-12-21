@@ -411,19 +411,42 @@ func (sm *StreamMessage) LogValue() slog.Value {
 	return slog.GroupValue(attrs...)
 }
 
+var broadcastUnmarshalOptions = jsonv2.JoinOptions(
+	json.DefaultOptionsV1(),
+	json.ReportErrorsWithLegacySemantics(false),
+	jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(dec *jsontext.Decoder, val *any) error {
+		if dec.PeekKind() != jsontext.KindNumber {
+			return errors.ErrUnsupported
+		}
+		raw, err := dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		*val = json.Number(raw)
+		return nil
+	})),
+)
+
+func decodeBroadcastData(raw jsontext.Value) (any, error) {
+	var msg any
+	err := jsonv2.Unmarshal(raw, &msg, broadcastUnmarshalOptions)
+	return msg, err
+}
+
 func (sm *StreamMessage) ToReplyFor(identifier string) *Reply {
-	data := sm.Data
+	raw := jsontext.Value(sm.Data)
+	var msg any
 
-	var msg interface{}
-
-	// We ignore JSON deserialization failures and consider the message to be a string
-	if json.Valid([]byte(data)) {
-		dec := json.NewDecoder(strings.NewReader(data))
-		// Preserve large integers (> 2^53) precision
-		dec.UseNumber()
-		dec.Decode(&msg) // nolint:errcheck
+	// Keep valid objects and arrays in their original JSON form. Values with
+	// duplicate names or invalid UTF-8 need legacy decoding to preserve their semantics.
+	kind := raw.Kind()
+	if (kind == jsontext.KindBeginObject || kind == jsontext.KindBeginArray) && raw.IsValid() {
+		msg = raw
+	} else if decoded, err := decodeBroadcastData(raw); err == nil {
+		msg = decoded
 	}
 
+	// Malformed JSON and JSON null are sent as strings.
 	if msg == nil {
 		msg = sm.Data
 	}
@@ -515,7 +538,8 @@ func NewDisconnectMessage(reason string, reconnect bool) *DisconnectMessage {
 	return &DisconnectMessage{Type: "disconnect", Reason: reason, Reconnect: reconnect}
 }
 
-// Reply represents an outgoing client message
+// Reply represents an outgoing client message. Broadcast objects and arrays may
+// be stored in Message as jsontext.Value. Use DecodedMessage to inspect them as Go values.
 type Reply struct {
 	Type        string         `json:"type,omitempty"`
 	Identifier  string         `json:"identifier,omitempty"`
@@ -529,6 +553,14 @@ type Reply struct {
 	Sid         string         `json:"sid,omitempty"`
 	Restored    bool           `json:"restored,omitempty"`
 	RestoredIDs []string       `json:"restored_ids,omitempty"`
+}
+
+// DecodedMessage returns the message as a Go value for encoders that inspect its structure.
+func (r *Reply) DecodedMessage() (any, error) {
+	if raw, ok := r.Message.(jsontext.Value); ok {
+		return decodeBroadcastData(raw)
+	}
+	return r.Message, nil
 }
 
 func (r *Reply) LogValue() slog.Value {

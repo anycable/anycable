@@ -8,6 +8,7 @@ import (
 
 	"github.com/anycable/anycable-go/utils"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEnvMergeConnectionState(t *testing.T) {
@@ -160,6 +161,74 @@ func TestStreamMessageToReplyFor(t *testing.T) {
 		assert.JSONEq(t, `{"sender_id":2675291807195071852,"name":"test"}`, string(utils.ToJSON(reply.Message)))
 		// JSONEq decodes both sides into float64, so it can't tell a rounded id apart: check the digits too
 		assert.Contains(t, string(utils.ToJSON(reply.Message)), `"sender_id":2675291807195071852`)
+	})
+
+	t.Run("keeps objects and arrays as raw JSON", func(t *testing.T) {
+		for _, data := range []string{
+			` { "z": 1, "a": {"id":2675291807195071852,"text":"\u0061"} } `,
+			`[1e1000, {"id":2675291807195071852}, -0]`,
+			`{}`,
+			`[]`,
+		} {
+			reply := (&StreamMessage{Data: data}).ToReplyFor("test_channel")
+			assert.Equal(t, jsontext.Value(data), reply.Message)
+		}
+	})
+
+	t.Run("preserves raw wire representation and escaping", func(t *testing.T) {
+		sm := StreamMessage{Data: ` { "z": 1, "a": "\u0061<&>" } `}
+		reply := sm.ToReplyFor("test_channel")
+		assert.Equal(t, `{"identifier":"test_channel","message":{"z":1,"a":"\u0061\u003c\u0026\u003e"}}`, string(utils.ToJSON(reply)))
+	})
+
+	t.Run("decoding raw data preserves nested number precision", func(t *testing.T) {
+		sm := StreamMessage{Data: `{"numbers":[2675291807195071852,1e1000,{"n":-0.1234567890123456789}]}`}
+		reply := sm.ToReplyFor("test_channel")
+		decoded, err := reply.DecodedMessage()
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"numbers": []any{
+			json.Number("2675291807195071852"), json.Number("1e1000"), map[string]any{"n": json.Number("-0.1234567890123456789")},
+		}}, decoded)
+		assert.Equal(t, jsontext.Value(sm.Data), reply.Message)
+	})
+
+	t.Run("legacy duplicate key handling", func(t *testing.T) {
+		sm := StreamMessage{Data: `{"x":{"a":1},"x":{"b":2675291807195071852},"y":{"a":1,"\u0061":2}}`}
+		reply := sm.ToReplyFor("test_channel")
+		assert.Equal(t, map[string]any{
+			"x": map[string]any{"b": json.Number("2675291807195071852")},
+			"y": map[string]any{"a": json.Number("2")},
+		}, reply.Message)
+		assert.Equal(t, `{"identifier":"test_channel","message":{"x":{"b":2675291807195071852},"y":{"a":2}}}`, string(utils.ToJSON(reply)))
+	})
+
+	t.Run("legacy invalid UTF-8 handling", func(t *testing.T) {
+		for _, data := range []string{"{\"s\":\"\xff\"}", `{"s":"\ud800"}`} {
+			reply := (&StreamMessage{Data: data}).ToReplyFor("test_channel")
+			assert.Equal(t, map[string]any{"s": "\uFFFD"}, reply.Message)
+		}
+	})
+
+	t.Run("scalars and invalid data", func(t *testing.T) {
+		for _, tc := range []struct {
+			data string
+			want any
+		}{
+			{`"a\nb"`, "a\nb"},
+			{`""`, ""},
+			{`false`, false},
+			{`1e1000`, json.Number("1e1000")},
+			{`null`, "null"},
+			{` null `, " null "},
+			{``, ""},
+			{`plain string`, "plain string"},
+			{`{"x":1`, `{"x":1`},
+			{`[1] [2]`, `[1] [2]`},
+			{`{"x":1} trailing`, `{"x":1} trailing`},
+		} {
+			reply := (&StreamMessage{Data: tc.data}).ToReplyFor("test_channel")
+			assert.Equal(t, tc.want, reply.Message, "input %q", tc.data)
+		}
 	})
 
 	t.Run("with trailing garbage", func(t *testing.T) {

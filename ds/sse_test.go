@@ -12,12 +12,12 @@ func TestSSEEncoder_Encode(t *testing.T) {
 	t.Run("encodes data with control event", func(t *testing.T) {
 		encoder := &SSEEncoder{Cursor: "test-cursor"}
 
-		msg := &common.Reply{
-			Message:  map[string]string{"id": "1", "text": "hello"},
-			Offset:   10,
-			Epoch:    "epoch1",
-			StreamID: "test",
-		}
+		msg := (&common.StreamMessage{
+			Stream: "test",
+			Data:   `{"id":2675291807195071852,"text":"hello"}`,
+			Offset: 10,
+			Epoch:  "epoch1",
+		}).ToReplyFor("test")
 
 		frame, err := encoder.Encode(msg)
 		require.NoError(t, err)
@@ -26,7 +26,7 @@ func TestSSEEncoder_Encode(t *testing.T) {
 		payload := string(frame.Payload)
 
 		assert.Contains(t, payload, "event: data")
-		assert.Contains(t, payload, `"id":"1"`)
+		assert.Contains(t, payload, `"id":2675291807195071852`)
 		assert.Contains(t, payload, `"text":"hello"`)
 
 		assert.Contains(t, payload, "event: control")

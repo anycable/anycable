@@ -190,6 +190,29 @@ func TestEncoder_Encode(t *testing.T) {
 	})
 }
 
+func TestEncoder_EncodeBroadcast(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		data string
+		want string
+	}{
+		{"raw object", ` { "z": 2675291807195071852, "a": [1,2] } `, `data: {"z":2675291807195071852,"a":[1,2]}`},
+		{"raw array", `[]`, `data: []`},
+		{"quoted multiline string", `"a\r\nb\nc"`, "data: a\ndata: b\ndata: c"},
+		{"empty string", `""`, "data: "},
+		{"null", `null`, "data: null"},
+		{"malformed JSON", `{"a":1} trailing`, `data: {"a":1} trailing`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			coder := Encoder{UnwrapData: true}
+			reply := (&common.StreamMessage{Data: tt.data}).ToReplyFor("test_channel")
+			actual, err := coder.Encode(reply)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, string(actual.Payload))
+		})
+	}
+}
+
 func TestEncoder_EncodeTransmission(t *testing.T) {
 	coder := Encoder{}
 

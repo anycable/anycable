@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -317,7 +318,13 @@ func TestSubscribeSession(t *testing.T) {
 		hub.SubscribeSession(session, "test", "test_channel")
 		hub.SubscribeSession(session, "test", "test_channel2")
 
-		hub.Broadcast("test", "\"hello twice\"")
+		hub.BroadcastMessage(&common.StreamMessage{
+			Stream: "test",
+			Data:   `{"z":2675291807195071852,"a":[1,2]}`,
+			Offset: 42,
+			Epoch:  "epoch",
+			Meta:   &common.StreamMessageMetadata{BroadcastType: "custom"},
+		})
 
 		received := []string{}
 
@@ -329,8 +336,8 @@ func TestSubscribeSession(t *testing.T) {
 		assert.Nil(t, err)
 		received = append(received, string(msg))
 
-		assert.Contains(t, received, "{\"identifier\":\"test_channel\",\"message\":\"hello twice\"}")
-		assert.Contains(t, received, "{\"identifier\":\"test_channel2\",\"message\":\"hello twice\"}")
+		assert.Contains(t, received, `{"type":"custom","identifier":"test_channel","message":{"z":2675291807195071852,"a":[1,2]},"stream_id":"test","epoch":"epoch","offset":42}`)
+		assert.Contains(t, received, `{"type":"custom","identifier":"test_channel2","message":{"z":2675291807195071852,"a":[1,2]},"stream_id":"test","epoch":"epoch","offset":42}`)
 	})
 
 	t.Run("Unsubscribe one of the channels sharing a stream", func(t *testing.T) {
@@ -410,6 +417,14 @@ func TestBroadcastMessage(t *testing.T) {
 		msg, err := session.Read()
 		assert.Nil(t, err)
 		assert.Equal(t, "{\"identifier\":\"test_channel\",\"message\":\"ciao\"}", string(msg))
+	})
+
+	t.Run("Broadcast JSON object", func(t *testing.T) {
+		hub.BroadcastMessage(&common.StreamMessage{Stream: "test", Data: `{"text":"hello!"}`})
+
+		msg, err := session.Read()
+		require.NoError(t, err)
+		assert.Equal(t, `{"identifier":"test_channel","message":{"text":"hello!"}}`, string(msg))
 	})
 
 	t.Run("Broadcast with stream data", func(t *testing.T) {
@@ -519,16 +534,43 @@ func TestBroadcastOrder(t *testing.T) {
 	}
 }
 
-func TestBuildMessageJSON(t *testing.T) {
-	expected := []byte("{\"identifier\":\"chat\",\"message\":{\"text\":\"hello!\"}}")
-	actual := toJSON(buildMessage(&common.StreamMessage{Data: "{\"text\":\"hello!\"}"}, "chat"))
-	assert.Equal(t, expected, actual)
+type broadcastBenchmarkSession struct {
+	MockSession
 }
 
-func TestBuildMessageString(t *testing.T) {
-	expected := []byte("{\"identifier\":\"chat\",\"message\":\"plain string\"}")
-	actual := toJSON(buildMessage(&common.StreamMessage{Data: "\"plain string\""}, "chat"))
-	assert.Equal(t, expected, actual)
+func (s *broadcastBenchmarkSession) Send(msg encoders.EncodedMessage) {
+	// Measure encoding and caching without queue or connection overhead.
+	_ = s.encodeMessage(msg)
+}
+
+func BenchmarkBroadcastPayloadFanout(b *testing.B) {
+	const item = `{"name":"Alice","id":2675291807195071852,"count":5,"items":[true,null,{"nested":"value"}]}`
+	payloads := []struct {
+		name string
+		data string
+	}{
+		{"string", `"Hello\nthere"`},
+		{"small", `{"event":"message","data":` + item + `}`},
+		{"large", `{"event":"message","data":[` + strings.Repeat(item+",", 64) + `{}]}`},
+	}
+	for _, payload := range payloads {
+		for _, identifiers := range []int{1, 32} {
+			b.Run(fmt.Sprintf("%s/IDs=%d", payload.name, identifiers), func(b *testing.B) {
+				gate := &Gate{streams: map[string]map[HubSession]map[string]bool{"stream": {}}}
+				for i := range 32 {
+					session := &broadcastBenchmarkSession{MockSession: MockSession{sid: fmt.Sprint(i)}}
+					identifier := fmt.Sprintf("channel-%d", i%identifiers)
+					gate.streams["stream"][session] = map[string]bool{identifier: true}
+				}
+
+				msg := &common.StreamMessage{Stream: "stream", Data: payload.data, Offset: 100, Epoch: "test"}
+				b.ReportAllocs()
+				for b.Loop() {
+					gate.performBroadcast(msg)
+				}
+			})
+		}
+	}
 }
 
 type benchmarkConfig struct {
@@ -638,13 +680,4 @@ func BenchmarkBroadcast(b *testing.B) {
 			b.StopTimer()
 		})
 	}
-}
-
-func toJSON(msg encoders.EncodedMessage) []byte {
-	b, err := json.Marshal(&msg)
-	if err != nil {
-		panic("Failed to build JSON 😲")
-	}
-
-	return b
 }
