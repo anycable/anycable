@@ -2,6 +2,8 @@ package pusher
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strings"
 
@@ -65,6 +67,29 @@ type PusherClientEvent struct {
 	Event   string      `json:"event"`
 	Channel string      `json:"channel"`
 	Data    interface{} `json:"data"`
+}
+
+type incomingEvent struct {
+	Event   string            `json:"event"`
+	Channel string            `json:"channel"`
+	Data    incomingEventData `json:"data"`
+}
+
+// Keep repeated data fields in order so decoding preserves v1 merge semantics.
+type incomingEventData []jsontext.Value
+
+func (d *incomingEventData) UnmarshalJSON(raw []byte) error {
+	*d = append(*d, jsontext.Value(raw).Clone())
+	return nil
+}
+
+func (d incomingEventData) decode(dst any) error {
+	for _, raw := range d {
+		if err := jsonv2.Unmarshal(raw, dst, json.DefaultOptionsV1()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type PusherConnectionData struct {
@@ -272,52 +297,53 @@ func (pusher *Encoder) EncodeTransmission(raw string) (*ws.SentFrame, error) {
 }
 
 func (pusher *Encoder) Decode(raw []byte) (*common.Message, error) {
-	pusherMsg := &PusherMessage{}
+	var event incomingEvent
 
-	if err := json.Unmarshal(raw, pusherMsg); err != nil {
+	if err := jsonv2.Unmarshal(raw, &event, json.DefaultOptionsV1()); err != nil {
 		return nil, err
 	}
 
 	msg := &common.Message{}
 
-	if pusherMsg.Event == SubscribeType || pusherMsg.Event == UnsubscribeType {
-		subEvent := &PusherSubscriptionEvent{}
-		if err := json.Unmarshal(raw, subEvent); err != nil {
+	switch {
+	case event.Event == SubscribeType || event.Event == UnsubscribeType:
+		var data *PusherSubscriptionData
+		if err := event.Data.decode(&data); err != nil {
 			return nil, err
 		}
-		msg.Identifier = channelToIdentifier(subEvent.Data.Channel)
+		if data == nil {
+			return nil, fmt.Errorf("missing subscription data for event: %s", event.Event)
+		}
 
-		if pusherMsg.Event == SubscribeType {
+		msg.Identifier = channelToIdentifier(data.Channel)
+		msg.Data = data
+
+		if event.Event == SubscribeType {
 			msg.Command = "subscribe"
 		} else {
 			msg.Command = "unsubscribe"
 		}
 
-		if subEvent.Data != nil {
-			msg.Data = subEvent.Data
+	case strings.HasPrefix(event.Event, ClientTypePrefix):
+		clientEvent := &PusherClientEvent{
+			Event:   event.Event,
+			Channel: event.Channel,
 		}
-	}
-
-	if strings.HasPrefix(pusherMsg.Event, "client-") {
-		clientEvent := &PusherClientEvent{}
-		if err := json.Unmarshal(raw, clientEvent); err != nil {
+		if err := event.Data.decode(&clientEvent.Data); err != nil {
 			return nil, err
 		}
 		msg.Identifier = channelToIdentifier(clientEvent.Channel)
 		msg.Command = "whisper"
 		msg.Data = clientEvent
-	}
 
-	if pusherMsg.Event == PingType {
+	case event.Event == PingType:
 		msg.Command = "ping"
-	}
 
-	if pusherMsg.Event == PongType {
+	case event.Event == PongType:
 		msg.Command = "pong"
-	}
 
-	if msg.Command == "" {
-		return nil, fmt.Errorf("unsupported event: %s", pusherMsg.Event)
+	default:
+		return nil, fmt.Errorf("unsupported event: %s", event.Event)
 	}
 
 	return msg, nil

@@ -2,6 +2,7 @@ package pusher
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -301,6 +302,39 @@ func TestPusherDecode(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "unsubscribe", actual.Command)
 		assert.Equal(t, identifier, actual.Identifier)
+		assert.Equal(t, &PusherSubscriptionData{Channel: "pucha"}, actual.Data)
+	})
+
+	t.Run("repeated subscription data", func(t *testing.T) {
+		msg := []byte(`{"EVENT":"pusher:subscribe","data":{"channel":"private-party"},"DATA":{"auth":"signed-private-party"}}`)
+		actual, err := coder.Decode(msg)
+
+		require.NoError(t, err)
+		assert.Equal(t, "subscribe", actual.Command)
+		assert.Equal(t, privateIdentifier, actual.Identifier)
+		assert.Equal(t, &PusherSubscriptionData{Channel: "private-party", Auth: "signed-private-party"}, actual.Data)
+	})
+
+	t.Run("invalid subscription data", func(t *testing.T) {
+		for _, event := range []string{SubscribeType, UnsubscribeType} {
+			tests := map[string]string{
+				"missing":       "",
+				"null":          `,"data":null`,
+				"string":        `,"data":"pucha"`,
+				"array":         `,"data":[]`,
+				"invalid field": `,"data":{"channel":42}`,
+				"null override": `,"data":{"channel":"pucha"},"data":null`,
+			}
+			for name, data := range tests {
+				t.Run(event+"/"+name, func(t *testing.T) {
+					msg := []byte(fmt.Sprintf(`{"event":%q%s}`, event, data))
+					actual, err := coder.Decode(msg)
+
+					require.Error(t, err)
+					assert.Nil(t, actual)
+				})
+			}
+		}
 	})
 
 	t.Run("ping", func(t *testing.T) {
@@ -322,14 +356,15 @@ func TestPusherDecode(t *testing.T) {
 	})
 
 	t.Run("client event", func(t *testing.T) {
-		msg := []byte(`{"event":"client-message","data":{"text":"hello"},"channel":"private-party"}`)
+		msg := []byte(`{"event":"client-message","data":{"text":"hello","count":42},"channel":"private-party"}`)
 		actual, err := coder.Decode(msg)
 
 		payload := &PusherClientEvent{
 			Event:   "client-message",
 			Channel: "private-party",
 			Data: map[string]interface{}{
-				"text": "hello",
+				"text":  "hello",
+				"count": float64(42),
 			},
 		}
 
@@ -338,6 +373,35 @@ func TestPusherDecode(t *testing.T) {
 		assert.Equal(t, "whisper", actual.Command)
 		assert.Equal(t, privateIdentifier, actual.Identifier)
 		assert.Equal(t, payload, actual.Data)
+	})
+
+	t.Run("client event payload types", func(t *testing.T) {
+		tests := []struct {
+			data string
+			want any
+		}{
+			{"", nil},
+			{`,"data":null`, nil},
+			{`,"data":"hello"`, "hello"},
+			{`,"data":[1,true]`, []any{float64(1), true}},
+		}
+		for _, tt := range tests {
+			msg := []byte(fmt.Sprintf(`{"event":"client-message","channel":"private-party"%s}`, tt.data))
+			actual, err := coder.Decode(msg)
+
+			require.NoError(t, err)
+			assert.Equal(t, "whisper", actual.Command)
+			assert.Equal(t, privateIdentifier, actual.Identifier)
+			assert.Equal(t, &PusherClientEvent{Event: "client-message", Channel: "private-party", Data: tt.want}, actual.Data)
+		}
+	})
+
+	t.Run("malformed event", func(t *testing.T) {
+		for _, msg := range []string{`null`, `{"event":"pusher:ping","data":{`, `{"event":"pusher:pong"} {}`} {
+			actual, err := coder.Decode([]byte(msg))
+			require.Error(t, err)
+			assert.Nil(t, actual)
+		}
 	})
 
 	t.Run("custom event", func(t *testing.T) {
