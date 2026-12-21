@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -126,17 +127,9 @@ func NewHTTPService(c *Config) (*HTTPService, error) {
 }
 
 func (s *HTTPService) Connect(ctx context.Context, r *pb.ConnectionRequest) (*pb.ConnectionResponse, error) {
-	rawResponse, err := s.performRequest(ctx, "connect", utils.ToJSON(r))
-
-	if err != nil {
-		return nil, err
-	}
-
 	var response pb.ConnectionResponse
 
-	err = json.Unmarshal(rawResponse, &response)
-
-	if err != nil {
+	if err := s.performRequest(ctx, "connect", utils.ToJSON(r), &response); err != nil {
 		return nil, err
 	}
 
@@ -144,17 +137,9 @@ func (s *HTTPService) Connect(ctx context.Context, r *pb.ConnectionRequest) (*pb
 }
 
 func (s *HTTPService) Disconnect(ctx context.Context, r *pb.DisconnectRequest) (*pb.DisconnectResponse, error) {
-	rawResponse, err := s.performRequest(ctx, "disconnect", utils.ToJSON(r))
-
-	if err != nil {
-		return nil, err
-	}
-
 	var response pb.DisconnectResponse
 
-	err = json.Unmarshal(rawResponse, &response)
-
-	if err != nil {
+	if err := s.performRequest(ctx, "disconnect", utils.ToJSON(r), &response); err != nil {
 		return nil, err
 	}
 
@@ -162,35 +147,27 @@ func (s *HTTPService) Disconnect(ctx context.Context, r *pb.DisconnectRequest) (
 }
 
 func (s *HTTPService) Command(ctx context.Context, r *pb.CommandMessage) (*pb.CommandResponse, error) {
-	rawResponse, err := s.performRequest(ctx, "command", utils.ToJSON(r))
-
-	if err != nil {
-		return nil, err
-	}
-
 	var response pb.CommandResponse
 
-	err = json.Unmarshal(rawResponse, &response)
-
-	if err != nil {
+	if err := s.performRequest(ctx, "command", utils.ToJSON(r), &response); err != nil {
 		return nil, err
 	}
 
 	return &response, nil
 }
 
-func (s *HTTPService) performRequest(ctx context.Context, path string, payload []byte) ([]byte, error) {
+func (s *HTTPService) performRequest(ctx context.Context, path string, payload []byte, response any) error {
 	url := s.baseURL.JoinPath(path).String()
 
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(payload))
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	cbCallback, err := s.cb.Allow()
 
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	var cbSuccess bool
@@ -215,15 +192,15 @@ func (s *HTTPService) performRequest(ctx context.Context, path string, payload [
 
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, status.Error(codes.DeadlineExceeded, "request timeout")
+			return status.Error(codes.DeadlineExceeded, "request timeout")
 		}
 
 		// handle TLS errors
 		if strings.Contains(err.Error(), "tls:") {
-			return nil, status.Error(codes.Unauthenticated, err.Error())
+			return status.Error(codes.Unauthenticated, err.Error())
 		}
 
-		return nil, status.Error(codes.Unavailable, err.Error())
+		return status.Error(codes.Unavailable, err.Error())
 	}
 
 	cbSuccess = true
@@ -231,33 +208,26 @@ func (s *HTTPService) performRequest(ctx context.Context, path string, payload [
 	defer res.Body.Close()
 
 	if res.StatusCode == http.StatusUnauthorized {
-		return nil, status.Error(codes.Unauthenticated, "http returned 401")
+		return status.Error(codes.Unauthenticated, "http returned 401")
 	}
 
 	if res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusUnprocessableEntity {
 		reason, rerr := io.ReadAll(res.Body)
 		if rerr != nil {
-			return nil, status.Error(codes.InvalidArgument, "unprocessable entity")
+			return status.Error(codes.InvalidArgument, "unprocessable entity")
 		}
 
-		return nil, status.Error(codes.InvalidArgument, logger.CompactValue(reason).String())
+		return status.Error(codes.InvalidArgument, logger.CompactValue(reason).String())
 	}
 
 	if res.StatusCode != http.StatusOK {
 		reason, rerr := io.ReadAll(res.Body)
 		if rerr != nil {
-			return nil, status.Error(codes.Unknown, "internal error")
+			return status.Error(codes.Unknown, "internal error")
 		}
 
-		return nil, status.Error(codes.Unknown, logger.CompactValue(reason).String())
+		return status.Error(codes.Unknown, logger.CompactValue(reason).String())
 	}
 
-	// Finally, the response is successful, let's read the body
-	rawRequest, err := io.ReadAll(res.Body)
-
-	if err != nil {
-		return nil, err
-	}
-
-	return rawRequest, nil
+	return jsonv2.UnmarshalRead(res.Body, response, json.DefaultOptionsV1())
 }

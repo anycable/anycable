@@ -174,6 +174,47 @@ func TestHTTPServiceRPC(t *testing.T) {
 	})
 }
 
+func TestHTTPServiceResponseDecoding(t *testing.T) {
+	tests := []struct {
+		name    string
+		body    string
+		wantErr bool
+	}{
+		{"legacy field matching", `{"identifiers":"first","IDENTIFIERS":"session","extension":{}}` + "\n", false},
+		{"empty response", "", true},
+		{"truncated response", `{"identifiers":`, true},
+		{"invalid field type", `{"identifiers":42}`, true},
+		{"multiple values", `{} {}`, true},
+		{"trailing garbage", `{} garbage`, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			defer ts.Close()
+
+			conf := NewConfig()
+			conf.Host = ts.URL
+			service, err := NewHTTPService(&conf)
+			require.NoError(t, err)
+
+			res, err := service.Connect(context.Background(), &pb.ConnectionRequest{})
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Nil(t, res)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, "session", res.Identifiers)
+			}
+
+			// The breaker counts HTTP connectivity independently of response decoding.
+			assert.Equal(t, uint32(1), service.cb.Counts().TotalSuccesses)
+		})
+	}
+}
+
 func TestHTTPServiceAuthentication(t *testing.T) {
 	conf := NewConfig()
 	conf.Secret = "secretto"
