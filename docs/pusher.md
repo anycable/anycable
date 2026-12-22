@@ -22,6 +22,8 @@ INFO 2025-01-20 12:00:00.000 INF Handle Pusher API requests at http://localhost:
 
 In the logs, you will see the Pusher WebSocket and HTTP API endpoints. Configure your Pusher client library and server-side SDKs accordingly.
 
+**NOTE:** Presence channels require a [broker](./broker.md). Add `--broker=memory` (or `--presets=broker`) for a single node; use the Redis broker (Pro) for a cluster. Without a broker, presence subscriptions are not confirmed (see [#367](https://github.com/anycable/anycable/issues/367)).
+
 ### Dedicated API port
 
 By default, the Pusher HTTP API is served on the same port as WebSocket connections. You can configure a separate port for the HTTP API using the `--pusher_api_port` option:
@@ -87,7 +89,7 @@ curl "http://localhost:8080/apps/my-app-id/channels/presence-my-channel/users?au
 
 **Example using Pusher Ruby SDK:**
 
-```go
+```ruby
 require "pusher"
 
 client = Pusher::Client.new(
@@ -97,7 +99,7 @@ client = Pusher::Client.new(
 )
 
 # Request the users for a presence channel:
-response = pusher.channel_users("presence-my-channel")
+response = client.channel_users("presence-my-channel")
 
 response["users"].each do |user|
   puts "User ID: #{user['id']}"
@@ -114,6 +116,7 @@ Configure your Pusher client to connect to AnyCable:
 import Pusher from 'pusher-js';
 
 const pusher = new Pusher('my-app-key', {
+  cluster: 'mt1', // required by pusher-js 8; ignored when wsHost is set
   wsHost: 'localhost',
   wsPort: 8080,
   forceTLS: false,
@@ -133,6 +136,7 @@ window.Pusher = Pusher;
 window.Echo = new Echo({
   broadcaster: 'pusher',
   key: 'my-app-key',
+  cluster: 'mt1',
   wsHost: 'localhost',
   wsPort: 8080,
   forceTLS: false,
@@ -140,6 +144,8 @@ window.Echo = new Echo({
   enabledTransports: ['ws', 'wss'],
 });
 ```
+
+pusher-js 8 throws `Options object must provide a cluster` when `cluster` is missing, so keep it in the options.
 
 ## Compatibility
 
@@ -153,10 +159,18 @@ AnyCable doesn't aim to provide 100% compatibility with the current or future Pu
 | Private channels | ✅ | |
 | Presence channels | ✅ | |
 | Client events (whispers) | ✅ | |
-| `POST /events` | ✅ | Trigger events API |
+| Encrypted channels (`private-encrypted-*`) | ✅ | End-to-end: AnyCable relays the encrypted payload |
+| `POST /events` | ✅ | Trigger events API, including `socket_id` exclusion |
 | `GET /channels/{channel}/users` | ✅ | Get presence channel users |
-| `POST /batch_events` | ⚙️ | Can be added if needed |
+| `POST /batch_events` | ⚙️ | Can be added if needed. Currently responds with 200 without delivering ([#365](https://github.com/anycable/anycable/issues/365)) |
+| `GET /channels`, `GET /channels/{channel}` | ⚙️ | Not implemented (404) |
+| Cache channels (`cache-*`) | ⚙️ | Work as regular channels: no cached event, no `pusher:cache_miss` |
+| Authentication (`pusher:signin`) | ⚙️ | Not implemented: the server ignores the event |
 | Webhooks | ⏳ | Planned |
 | Watchlist events | ❌ | Not planned |
-| Encrypted channels | ❓ | |
-| Authentication (`pusher:signin`) | ❓ | |
+
+Known differences in presence channels:
+
+- `user_id` in `channel_data` must be a string; a numeric ID fails the subscription ([#364](https://github.com/anycable/anycable/issues/364)).
+- The joining client receives `pusher_internal:member_added` for itself ([#366](https://github.com/anycable/anycable/issues/366)).
+- When a client disconnects without unsubscribing, `pusher_internal:member_removed` is sent after the presence TTL (`--presence_ttl`, 15 seconds by default).
