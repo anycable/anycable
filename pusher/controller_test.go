@@ -77,6 +77,47 @@ func TestPusherController(t *testing.T) {
 		assert.Equal(t, map[string]interface{}{"name": "bob"}, res.Presence.Info)
 	})
 
+	t.Run("Subscribe presence (numeric user_id)", func(t *testing.T) {
+		channel := `{"channel":"$pusher","stream":"presence-numeric"}`
+
+		// The last one doesn't fit into float64
+		for _, id := range []string{"42", "1.50", "9007199254740993"} {
+			env.MergeChannelState(channel, &map[string]string{
+				"channel_data":     `{"user_id":` + id + `,"user_info":{"name":"bob"}}`,
+				verifiedStateField: "1",
+			})
+
+			res, err := ctrl.Subscribe(context.Background(), "1234.1234", env, "name=jack", channel)
+
+			require.NoError(t, err)
+			require.Equal(t, common.SUCCESS, res.Status)
+			assert.Equal(t, id, res.Presence.ID)
+			assert.Contains(t, res.Transmissions[0], `\"ids\":[\"a2\",\"`+id+`\"]`)
+		}
+	})
+
+	t.Run("Subscribe presence (invalid channel_data)", func(t *testing.T) {
+		channel := `{"channel":"$pusher","stream":"presence-invalid"}`
+
+		for _, data := range []string{
+			`{"user_id":""}`,
+			`{"user_id":null}`,
+			`{"user_id":true}`,
+			`{"user_id":{"id":1}}`,
+			`{"user_info":{"name":"bob"}}`,
+			`not json`,
+		} {
+			env.MergeChannelState(channel, &map[string]string{"channel_data": data, verifiedStateField: "1"})
+
+			res, err := ctrl.Subscribe(context.Background(), "1234.1234", env, "name=jack", channel)
+
+			require.Error(t, err, data)
+			require.Equal(t, common.FAILURE, res.Status, data)
+			assert.Equal(t, []string{common.RejectionMessage(channel)}, res.Transmissions)
+			assert.Nil(t, res.Presence)
+		}
+	})
+
 	t.Run("Subscribe private/presence (unverified)", func(t *testing.T) {
 		for _, channel := range []string{
 			`{"channel":"$pusher","stream":"private-secret"}`,

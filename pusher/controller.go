@@ -3,6 +3,8 @@ package pusher
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"log/slog"
 	"strings"
@@ -29,6 +31,22 @@ type UserPresence struct {
 	UserID   string      `json:"user_id"`
 	UserInfo interface{} `json:"user_info"`
 }
+
+// User IDs may be numbers; their original text is preserved
+var presenceUnmarshalOptions = jsonv2.JoinOptions(
+	json.DefaultOptionsV1(),
+	jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(dec *jsontext.Decoder, val *string) error {
+		if dec.PeekKind() != jsontext.KindNumber {
+			return errors.ErrUnsupported
+		}
+		raw, err := dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		*val = string(raw)
+		return nil
+	})),
+)
 
 type Controller struct {
 	conf   *Config
@@ -111,16 +129,18 @@ func (c *Controller) Subscribe(ctx context.Context, sid string, env *common.Sess
 		if presenceData := env.GetChannelStateField(identifier, "channel_data"); presenceData != "" {
 			var userPresence UserPresence
 
-			err := json.Unmarshal([]byte(presenceData), &userPresence)
+			err := jsonv2.Unmarshal([]byte(presenceData), &userPresence, presenceUnmarshalOptions)
 			if err != nil {
 				return &common.CommandResult{
-					Status: common.ERROR,
+					Status:        common.FAILURE,
+					Transmissions: []string{common.RejectionMessage(identifier)},
 				}, errorx.Decorate(err, "failed to unmarshal presence data")
 			}
 
 			if userPresence.UserID == "" {
 				return &common.CommandResult{
-					Status: common.ERROR,
+					Status:        common.FAILURE,
+					Transmissions: []string{common.RejectionMessage(identifier)},
 				}, errors.New("presence data must contain user_id")
 			}
 
