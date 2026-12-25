@@ -4,6 +4,8 @@
 
 - Sign Docker images published to Docker Hub with keyless [cosign](https://github.com/sigstore/cosign) (GitHub OIDC identity of the `release-docker.yml` workflow).
 
+- Accept numeric `user_id` values in Pusher presence `channel_data` and reject subscriptions with invalid `channel_data`.
+
 ## 1.6.23 (2026-12-10)
 
 - Client-side session ID now includes a restore token (`<session id>--<restore token>`) for resumable sessions. 
