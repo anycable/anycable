@@ -120,6 +120,12 @@ func (c *Controller) Subscribe(ctx context.Context, sid string, env *common.Sess
 	}
 
 	if strings.HasPrefix(request.Stream, "presence-") {
+		if c.broker == nil || !c.broker.SupportsPresence() {
+			return &common.CommandResult{
+				Status:        common.FAILURE,
+				Transmissions: []string{common.RejectionMessage(identifier)},
+			}, nil
+		}
 		if state == nil {
 			state = make(map[string]string)
 		}

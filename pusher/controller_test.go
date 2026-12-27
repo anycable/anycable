@@ -19,6 +19,7 @@ func TestPusherController(t *testing.T) {
 	bro := mocks.Broker{}
 	ctrl := NewController(&bro, &conf, slog.Default())
 
+	bro.On("SupportsPresence").Return(true)
 	bro.On("PresenceInfo", mock.Anything).Return(&common.PresenceInfo{
 		Type:  common.PresenceInfoType,
 		Total: 1,

@@ -2,6 +2,8 @@
 
 ## master
 
+- Reject Pusher presence subscriptions when the broker does not support presence and warn at startup.
+
 - Sign Docker images published to Docker Hub with keyless [cosign](https://github.com/sigstore/cosign) (GitHub OIDC identity of the `release-docker.yml` workflow).
 
 - Accept numeric `user_id` values in Pusher presence `channel_data` and reject subscriptions with invalid `channel_data`.
