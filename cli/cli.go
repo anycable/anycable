@@ -233,6 +233,8 @@ func (r *Runner) Run() error {
 	if r.config.Pusher.Enabled() {
 		if r.config.Pusher.Secret == "" {
 			r.log.Warn("Pusher secret is not configured: private and presence channels and Pusher HTTP API requests will be rejected")
+		} else if r.broker == nil || !r.broker.SupportsPresence() {
+			r.log.Warn("Pusher presence channels require a broker with presence support and will be rejected")
 		}
 
 		pusherPath := fmt.Sprintf("/app/%s", r.config.Pusher.AppKey)

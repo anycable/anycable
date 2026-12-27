@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/anycable/anycable-go/broker"
 	"github.com/anycable/anycable-go/common"
 	"github.com/anycable/anycable-go/metrics"
 	"github.com/anycable/anycable-go/mocks"
@@ -69,6 +70,7 @@ func TestHandleCommand(t *testing.T) {
 	verifier := NewVerifier(app_id, key)
 	executor := NewExecutor(app, verifier)
 
+	bro.On("SupportsPresence").Return(true)
 	bro.On("PresenceInfo", mock.Anything).Return(&common.PresenceInfo{
 		Type:    common.PresenceInfoType,
 		Total:   0,
@@ -126,6 +128,21 @@ func TestHandleCommand(t *testing.T) {
 		res, err := conn.Read()
 		require.NoError(t, err)
 
+		assert.Equal(t, `{"event":"pusher:error","data":{"message":"rejected","code":4009}}`, string(res))
+	})
+
+	t.Run("Subscribe (presence without a broker)", func(t *testing.T) {
+		app := NewMockExecutor(NewController(broker.NewLegacyBroker(nil), &conf, slog.Default()))
+		executor := NewExecutor(app, verifier)
+		conn := mocks.NewMockConnection()
+		session := buildSession(conn, n, executor)
+		defer session.Disconnect("test", 0)
+
+		msg := common.Message{Command: "subscribe", Identifier: fmt.Sprintf(`{"channel":"$pusher","stream":"%s"}`, presence_stream), Data: &PusherSubscriptionData{Auth: presence_signature, Channel: presence_stream, ChannelData: presence_data}}
+		require.NoError(t, executor.HandleCommand(session, &msg))
+
+		res, err := conn.Read()
+		require.NoError(t, err)
 		assert.Equal(t, `{"event":"pusher:error","data":{"message":"rejected","code":4009}}`, string(res))
 	})
 

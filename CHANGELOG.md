@@ -2,6 +2,8 @@
 
 ## master
 
+- Reject Pusher presence subscriptions when the broker does not support presence and warn at startup.
+
 - Sign Docker images published to Docker Hub with keyless [cosign](https://github.com/sigstore/cosign) (GitHub OIDC identity of the `release-docker.yml` workflow).
 
 ## 1.6.23 (2026-12-10)
