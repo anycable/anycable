@@ -12,7 +12,7 @@ require (
 	github.com/durable-streams/durable-streams/packages/client-go v0.1.0
 	github.com/fullstorydev/grpchan v1.1.2
 	github.com/go-chi/chi/v5 v5.5.0
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/gops v0.3.29
 	github.com/gorilla/websocket v1.5.3
 	github.com/hofstadter-io/cinful v1.0.0
