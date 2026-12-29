@@ -153,6 +153,10 @@ func (s *RedisSubscriber) Subscribe(stream string) {
 }
 
 func (s *RedisSubscriber) Unsubscribe(stream string) {
+	if stream == s.config.Channel {
+		return
+	}
+
 	s.subMu.Lock()
 	if _, ok := s.subscriptions[stream]; !ok {
 		s.subMu.Unlock()

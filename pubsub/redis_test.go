@@ -102,6 +102,25 @@ func TestRedisCommon(t *testing.T) {
 
 		return sub
 	}, waitRedisSubscription)
+
+	t.Run("Unsubscribe from internal channel", func(t *testing.T) {
+		internalConfig := RedisConfig{Channel: "custom-internal", Redis: &rconfig}
+		handler := NewTestHandler()
+		sub, err := NewRedisSubscriber(handler, &internalConfig, slog.Default())
+		require.NoError(t, err)
+		sub.trackingEvents = true
+		require.NoError(t, sub.Start(make(chan error)))
+		defer func() { assert.NoError(t, sub.Shutdown(context.Background())) }()
+		require.NoError(t, waitRedisSubscription(sub, internalConfig.Channel))
+
+		sub.Subscribe(internalConfig.Channel)
+		sub.Unsubscribe(internalConfig.Channel)
+		sub.BroadcastCommand(&common.RemoteCommandMessage{Command: "disconnect", Payload: []byte(`{"identifier":"user"}`)})
+
+		cmd := handler.ReceiveCommand()
+		require.NotNil(t, cmd)
+		assert.Equal(t, "disconnect", cmd.Command)
+	})
 }
 
 func TestRedisReconnect(t *testing.T) {
