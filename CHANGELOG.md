@@ -2,6 +2,8 @@
 
 ## master
 
+- Support `POST /batch_events` in the Pusher HTTP API and respond with 404 to unsupported `POST` paths.
+
 - Reject Pusher presence subscriptions when the broker does not support presence and warn at startup.
 
 - Sign Docker images published to Docker Hub with keyless [cosign](https://github.com/sigstore/cosign) (GitHub OIDC identity of the `release-docker.yml` workflow).

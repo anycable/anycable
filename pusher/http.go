@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -243,7 +244,15 @@ func (api *RestAPI) Handler(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodPost:
-		api.handleEvents(w, body)
+		switch strings.TrimPrefix(path, "/apps/"+api.conf.AppID) {
+		case "/events":
+			api.handleEvents(w, body)
+		case "/batch_events":
+			api.handleBatchEvents(w, body)
+		default:
+			api.log.Debug("unsupported path", "path", path)
+			w.WriteHeader(http.StatusNotFound)
+		}
 	case http.MethodGet:
 		api.handleGetUsers(w, r)
 	}
@@ -260,6 +269,34 @@ func (api *RestAPI) handleEvents(w http.ResponseWriter, body []byte) {
 		return
 	}
 
+	api.broadcastEvent(pusherEvent)
+
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte("{}")) // nolint:errcheck
+}
+
+func (api *RestAPI) handleBatchEvents(w http.ResponseWriter, body []byte) {
+	var payload struct {
+		Batch []*PusherEvent `json:"batch"`
+	}
+
+	err := json.Unmarshal(body, &payload)
+
+	if err != nil || payload.Batch == nil || slices.Contains(payload.Batch, nil) {
+		api.log.Error("failed to parse Pusher batch events")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		return
+	}
+
+	for _, pusherEvent := range payload.Batch {
+		api.broadcastEvent(pusherEvent)
+	}
+
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte("{}")) // nolint:errcheck
+}
+
+func (api *RestAPI) broadcastEvent(pusherEvent *PusherEvent) {
 	var channels []string
 
 	if pusherEvent.Channel != "" {
@@ -288,9 +325,6 @@ func (api *RestAPI) handleEvents(w http.ResponseWriter, body []byte) {
 
 		api.handler.HandleBroadcast(utils.ToJSON(msg)) // nolint:errcheck
 	}
-
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("{}")) // nolint:errcheck
 }
 
 func (api *RestAPI) handleGetUsers(w http.ResponseWriter, r *http.Request) {

@@ -19,6 +19,7 @@ import (
 	"github.com/anycable/anycable-go/mocks"
 	"github.com/pusher/pusher-http-go/v5"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -153,6 +154,51 @@ func TestHttpHandler(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, rr.Code)
 		assert.Equal(t, 0, body.n)
 	})
+}
+
+func TestPostRejected(t *testing.T) {
+	config := NewConfig()
+	config.AppID = "app-id"
+	config.AppKey = "app-key"
+	config.Secret = "secret"
+
+	verifier := NewVerifier(config.AppKey, config.Secret)
+	event := `{"name":"greet","channel":"chat-1","data":"hi"}`
+
+	for _, tt := range []struct {
+		name string
+		path string
+		body string
+		code int
+	}{
+		{"unsupported endpoint", "/apps/app-id/users/42/terminate_connections", event, http.StatusNotFound},
+		{"nested path", "/apps/app-id/channels/chat-1/events", event, http.StatusNotFound},
+		{"trailing slash", "/apps/app-id/events/", event, http.StatusNotFound},
+		{"missing batch", "/apps/app-id/batch_events", event, http.StatusUnprocessableEntity},
+		{"null body", "/apps/app-id/batch_events", `null`, http.StatusUnprocessableEntity},
+		{"malformed batch", "/apps/app-id/batch_events", `{"batch":[` + event, http.StatusUnprocessableEntity},
+		{"invalid batch entry", "/apps/app-id/batch_events", `{"batch":[` + event + `,{"channel":1}]}`, http.StatusUnprocessableEntity},
+		{"null batch entry", "/apps/app-id/batch_events", `{"batch":[` + event + `,null]}`, http.StatusUnprocessableEntity},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// No calls are expected
+			api := NewRestAPI(mocks.NewHandler(t), mocks.NewBroker(t), &config, slog.Default())
+
+			authParams := "auth_key=" + config.AppKey +
+				"&auth_timestamp=" + strconv.FormatInt(time.Now().Unix(), 10) +
+				"&auth_version=1.0" +
+				"&body_md5=" + fmt.Sprintf("%x", md5.Sum([]byte(tt.body))) // #nosec G401
+			signature := verifier.Sign("POST\n" + tt.path + "\n" + authParams)
+
+			for sig, code := range map[string]int{signature: tt.code, "invalid": http.StatusUnauthorized} {
+				req := httptest.NewRequest(http.MethodPost, tt.path+"?"+authParams+"&auth_signature="+sig, strings.NewReader(tt.body))
+				rr := httptest.NewRecorder()
+				api.Handler(rr, req)
+
+				assert.Equal(t, code, rr.Code)
+			}
+		})
+	}
 }
 
 type countingReader struct {
@@ -294,5 +340,65 @@ func TestGetUsersIntegration(t *testing.T) {
 		_, err := client.GetChannelUsers(channel)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "400")
+	})
+}
+
+func TestTriggerIntegration(t *testing.T) {
+	config := NewConfig()
+	config.AppID = "app-id"
+	config.AppKey = "app-key"
+	config.Secret = "secret"
+
+	var broadcasts []string
+	handler := &mocks.Handler{}
+	handler.On("HandleBroadcast", mock.Anything).Run(func(args mock.Arguments) {
+		broadcasts = append(broadcasts, string(args.Get(0).([]byte)))
+	}).Return(nil)
+
+	restAPI := NewRestAPI(handler, &mocks.Broker{}, &config, slog.Default())
+
+	server := httptest.NewServer(http.HandlerFunc(restAPI.Handler))
+	defer server.Close()
+
+	client := pusher.Client{
+		AppID:  config.AppID,
+		Key:    config.AppKey,
+		Secret: config.Secret,
+		Host:   strings.TrimPrefix(server.URL, "http://"),
+	}
+
+	t.Run("Trigger", func(t *testing.T) {
+		broadcasts = nil
+
+		require.NoError(t, client.Trigger("chat-1", "greet", "hi"))
+
+		assert.Equal(t, []string{`{"stream":"chat-1","data":"{\"event\":\"greet\",\"data\":\"hi\"}"}`}, broadcasts)
+	})
+
+	t.Run("Trigger empty batch", func(t *testing.T) {
+		broadcasts = nil
+
+		_, err := client.TriggerBatch([]pusher.Event{})
+		require.NoError(t, err)
+
+		assert.Empty(t, broadcasts)
+	})
+
+	t.Run("Trigger batch", func(t *testing.T) {
+		broadcasts = nil
+		socketID := "1234.1234"
+
+		_, err := client.TriggerBatch([]pusher.Event{
+			{Channel: "chat-1", Name: "greet", Data: "hi", SocketID: &socketID},
+			{Channel: "chat-2", Name: "greet", Data: "hello"},
+			{Channel: "chat-1", Name: "leave", Data: "bye"},
+		})
+		require.NoError(t, err)
+
+		assert.Equal(t, []string{
+			`{"stream":"chat-1","data":"{\"event\":\"greet\",\"data\":\"hi\"}","meta":{"exclude_socket":"1234.1234"}}`,
+			`{"stream":"chat-2","data":"{\"event\":\"greet\",\"data\":\"hello\"}"}`,
+			`{"stream":"chat-1","data":"{\"event\":\"leave\",\"data\":\"bye\"}"}`,
+		}, broadcasts)
 	})
 }
