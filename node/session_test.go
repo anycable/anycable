@@ -1,6 +1,7 @@
 package node
 
 import (
+	"io"
 	"math"
 	"sync"
 	"testing"
@@ -12,6 +13,42 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type sessionReadConn struct {
+	mocks.MockConnection
+	incoming chan []byte
+}
+
+func (c sessionReadConn) Read() ([]byte, error) {
+	msg, ok := <-c.incoming
+	if !ok {
+		return nil, io.EOF
+	}
+	return msg, nil
+}
+
+func TestSessionServeAfterDecodeError(t *testing.T) {
+	n := NewMockNode()
+	conn := sessionReadConn{MockConnection: mocks.NewMockConnection(), incoming: make(chan []byte, 2)}
+	s := NewSession(n, conn, "/cable", nil, "123")
+	n.Authenticated(s, "user")
+	done := make(chan struct{})
+	require.NoError(t, s.Serve(func() { close(done) }))
+
+	conn.incoming <- []byte(`{"command":`)
+	conn.incoming <- []byte(`{"command":"ping"}`)
+	reply, err := conn.MockConnection.Read()
+	close(conn.incoming)
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("read loop did not stop after EOF")
+	}
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"type":"pong"}`, string(reply))
+	assert.True(t, s.IsClosed())
+}
 
 func TestSendRaceConditions(t *testing.T) {
 	node := NewMockNode()

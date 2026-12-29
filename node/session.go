@@ -529,11 +529,8 @@ func (s *Session) Serve(callback func()) error {
 				return
 			}
 
-			err = s.ReadMessage(message)
-
-			if err != nil {
-				s.Log.Debug("WebSocket read failed", "error", err)
-				return
+			if err := s.ReadMessage(message); err != nil {
+				s.Log.Debug("failed to decode incoming message", "error", err)
 			}
 		}
 	}()
