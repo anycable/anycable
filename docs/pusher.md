@@ -22,6 +22,17 @@ INFO 2025-01-20 12:00:00.000 INF Handle Pusher API requests at http://localhost:
 
 In the logs, you will see the Pusher WebSocket and HTTP API endpoints. Configure your Pusher client library and server-side SDKs accordingly.
 
+### Restrict public channels
+
+Pusher public channels are enabled by default, independently of `--public_streams`. Pusher channel names map directly to broker stream names. If you share a broker with Action Cable or Turbo Streams, a client that knows a stream name may be able to subscribe to it as a public Pusher channel.
+
+- Use `--pusher_no_public_channels` (`ANYCABLE_PUSHER_NO_PUBLIC_CHANNELS=true`) to reject all public Pusher subscriptions. This takes precedence over the namespace setting.
+- Use `--pusher_public_namespace=pub_` (`ANYCABLE_PUSHER_PUBLIC_NAMESPACE=pub_`) to allow only public channel names starting with the exact, case-sensitive prefix `pub_`. Publish and subscribe using the full name, such as `pub_news`. Reserve that prefix for public data across all applications sharing the broker.
+
+In the `[pusher]` TOML section, the corresponding keys are `no_public_channels` and `public_namespace`.
+
+Private and presence channels still require valid signatures. When a public subscription is denied, AnyCable sends a `pusher:subscription_error` event for that channel with status `403` and keeps the connection open.
+
 ### Dedicated API port
 
 By default, the Pusher HTTP API is served on the same port as WebSocket connections. You can configure a separate port for the HTTP API using the `--pusher_api_port` option:

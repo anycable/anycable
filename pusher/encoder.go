@@ -26,7 +26,7 @@ const (
 	// Server sends this message to confirm subscription
 	SubscriptionSucceededType = "pusher_internal:subscription_succeeded"
 	// Server sends this message when subscription fails
-	SubscriptionErrorType = "pusher_internal:subscription_error"
+	SubscriptionErrorType = "pusher:subscription_error"
 	// Client sends this message to unsubscribe from a channel
 	UnsubscribeType = "pusher:unsubscribe"
 	// Server sends this message with channel data
@@ -203,6 +203,19 @@ func (pusher *Encoder) Encode(msg encoders.EncodedMessage) (*ws.SentFrame, error
 	}
 
 	if r.Type == common.RejectedType {
+		if r.Reason != "" {
+			channel, err := identifierToChannel(r.Identifier)
+			if err != nil {
+				return nil, err
+			}
+			msg := PusherMessage{
+				Event:   SubscriptionErrorType,
+				Channel: channel,
+				Data:    map[string]any{"type": "AuthError", "status": 403, "error": r.Reason},
+			}
+			return &ws.SentFrame{FrameType: ws.TextFrame, Payload: encoders.ToJSON(msg)}, nil
+		}
+
 		errorMsg := PusherErrorData{Message: "rejected", Code: errorUnauthorized}
 
 		return &ws.SentFrame{FrameType: ws.TextFrame, Payload: encoders.ToJSON(PusherMessage{Event: ErrorType, Data: errorMsg})}, nil

@@ -173,3 +173,67 @@ func TestPusherController(t *testing.T) {
 		assert.Equal(t, true, res.StopAllStreams)
 	})
 }
+
+func TestPublicChannelRestrictions(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		disabled  bool
+		namespace string
+		channel   string
+		allowed   bool
+	}{
+		{"disabled", true, "", "news", false},
+		{"disabled overrides namespace", true, "pub_", "pub_news", false},
+		{"matching prefix", false, "pub_", "pub_news", true},
+		{"missing prefix", false, "pub_", "news", false},
+		{"embedded prefix", false, "pub_", "other_pub_news", false},
+		{"case sensitive", false, "pub_", "PUB_news", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conf := NewConfig()
+			conf.NoPublicChannels = tc.disabled
+			conf.PublicNamespace = tc.namespace
+			ctrl := NewController(nil, &conf, slog.Default())
+			res, err := ctrl.Subscribe(t.Context(), "123", nil, "", channelToIdentifier(tc.channel))
+			require.NoError(t, err)
+			if tc.allowed {
+				require.Equal(t, common.SUCCESS, res.Status)
+				assert.Equal(t, []string{tc.channel}, res.Streams)
+				return
+			}
+
+			require.Equal(t, common.FAILURE, res.Status)
+			assert.Empty(t, res.Streams)
+			assert.False(t, res.Disconnect)
+			require.Len(t, res.Transmissions, 1)
+			frame, err := NewEncoder().EncodeTransmission(res.Transmissions[0])
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"event":"pusher:subscription_error","channel":"`+tc.channel+`","data":{"type":"AuthError","status":403,"error":"Public channel subscription forbidden"}}`, string(frame.Payload))
+		})
+	}
+}
+
+func TestRestrictedPusherAuthenticatedChannels(t *testing.T) {
+	conf := NewConfig()
+	conf.NoPublicChannels = true
+	conf.PublicNamespace = "pub_"
+	bro := mocks.Broker{}
+	bro.On("SupportsPresence").Return(true)
+	bro.On("PresenceInfo", "presence-news").Return(&common.PresenceInfo{}, nil)
+	ctrl := NewController(&bro, &conf, slog.Default())
+	env := common.NewSessionEnv("/app", &map[string]string{})
+
+	for _, channel := range []string{"private-news", "presence-news"} {
+		id := channelToIdentifier(channel)
+		res, err := ctrl.Subscribe(t.Context(), "123", env, "", id)
+		require.NoError(t, err)
+		require.Equal(t, common.FAILURE, res.Status)
+		assert.Empty(t, res.Streams)
+
+		env.MergeChannelState(id, &map[string]string{verifiedStateField: "1"})
+		res, err = ctrl.Subscribe(t.Context(), "123", env, "", id)
+		require.NoError(t, err)
+		require.Equal(t, common.SUCCESS, res.Status)
+		assert.Equal(t, []string{channel}, res.Streams)
+	}
+}

@@ -104,6 +104,16 @@ func (c *Controller) Subscribe(ctx context.Context, sid string, env *common.Sess
 				Transmissions: []string{common.RejectionMessage(identifier)},
 			}, nil
 		}
+	} else if c.conf.NoPublicChannels || !strings.HasPrefix(request.Stream, c.conf.PublicNamespace) {
+		rejection := common.Reply{
+			Type:       common.RejectedType,
+			Identifier: identifier,
+			Reason:     "Public channel subscription forbidden",
+		}
+		return &common.CommandResult{
+			Status:        common.FAILURE,
+			Transmissions: []string{string(utils.ToJSON(rejection))},
+		}, nil
 	}
 
 	var state map[string]string

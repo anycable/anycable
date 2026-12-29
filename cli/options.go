@@ -1498,6 +1498,16 @@ func pusherCLIFlags(c *config.Config) []cli.Flag {
 			Usage:       "Pusher application key",
 			Destination: &c.Pusher.AppKey,
 		},
+		&cli.BoolFlag{
+			Name:        "pusher_no_public_channels",
+			Usage:       "Disable public Pusher channel subscriptions",
+			Destination: &c.Pusher.NoPublicChannels,
+		},
+		&cli.StringFlag{
+			Name:        "pusher_public_namespace",
+			Usage:       "Required prefix for public Pusher channel names",
+			Destination: &c.Pusher.PublicNamespace,
+		},
 		&cli.IntFlag{
 			Name:        "pusher_api_port",
 			Usage:       "Port for Pusher HTTP API (0 = use the main server port)",

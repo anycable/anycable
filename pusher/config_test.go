@@ -11,6 +11,8 @@ import (
 func TestConfig_ToToml(t *testing.T) {
 	conf := NewConfig()
 	conf.AppKey = "test-app"
+	conf.NoPublicChannels = true
+	conf.PublicNamespace = "pub_"
 
 	tomlStr := conf.ToToml()
 

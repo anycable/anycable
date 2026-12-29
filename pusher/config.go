@@ -17,7 +17,9 @@ type Config struct {
 	// Pusher secret
 	Secret string `toml:"secret"`
 	// Port for Pusher HTTP API (0 = use the main server port)
-	APIPort int `toml:"api_port"`
+	APIPort          int    `toml:"api_port"`
+	NoPublicChannels bool   `toml:"no_public_channels"`
+	PublicNamespace  string `toml:"public_namespace"`
 	// AddCORSHeaders enables adding CORS headers (so you can perform broadcast requests from the browser)
 	// (We mostly need it for Stackblitz)
 	AddCORSHeaders bool
@@ -68,6 +70,9 @@ func (c Config) ToToml() string {
 	} else {
 		result.WriteString("# api_port = 0\n")
 	}
+
+	result.WriteString(fmt.Sprintf("no_public_channels = %t\n", c.NoPublicChannels))
+	result.WriteString(fmt.Sprintf("public_namespace = %q\n", c.PublicNamespace))
 
 	result.WriteString("# Maximum allowed size of the HTTP API request body (in bytes)\n")
 	result.WriteString(fmt.Sprintf("max_body_size = %d\n", c.MaxBodySize))

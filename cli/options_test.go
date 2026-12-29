@@ -164,3 +164,17 @@ func TestBrokerTTLValidation(t *testing.T) {
 		assert.Error(t, err, arg)
 	}
 }
+
+func TestPusherPublicChannelOptions(t *testing.T) {
+	c, err, _ := NewConfigFromCLI([]string{"", "--ignore-config-path", "--pusher_no_public_channels", "--pusher_public_namespace=pub_"})
+	require.NoError(t, err)
+	assert.True(t, c.Pusher.NoPublicChannels)
+	assert.Equal(t, "pub_", c.Pusher.PublicNamespace)
+
+	t.Setenv("ANYCABLE_PUSHER_NO_PUBLIC_CHANNELS", "true")
+	t.Setenv("ANYCABLE_PUSHER_PUBLIC_NAMESPACE", "news_")
+	c, err, _ = NewConfigFromCLI([]string{"", "--ignore-config-path"})
+	require.NoError(t, err)
+	assert.True(t, c.Pusher.NoPublicChannels)
+	assert.Equal(t, "news_", c.Pusher.PublicNamespace)
+}
