@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -35,10 +36,11 @@ type Streamer struct {
 
 	reconnectAttempt int
 
-	shutdownCh chan struct{}
-	finishedCh chan struct{}
-	readyCh    chan struct{}
-	readyOnce  sync.Once
+	cancel       context.CancelFunc
+	shutdownOnce sync.Once
+	finishedCh   chan struct{}
+	readyCh      chan struct{}
+	readyOnce    sync.Once
 
 	log *slog.Logger
 }
@@ -74,7 +76,6 @@ func NewStreamer(stream string, group string, config *RedisConfig, l *slog.Logge
 		group:        group,
 		log:          l,
 		block_ms:     2000,
-		shutdownCh:   make(chan struct{}),
 		finishedCh:   make(chan struct{}),
 		readyCh:      make(chan struct{}),
 		handler:      func(map[string]string) (err error) { return },
@@ -87,7 +88,15 @@ func NewStreamer(stream string, group string, config *RedisConfig, l *slog.Logge
 	return s
 }
 
-func (s *Streamer) Start() error {
+type errorChannelKey struct{}
+
+// WithErrorChannel returns a context that routes terminal streamer errors to done.
+func WithErrorChannel(ctx context.Context, done chan<- error) context.Context {
+	return context.WithValue(ctx, errorChannelKey{}, done)
+}
+
+// Start consumes the stream until ctx is canceled, Shutdown is called, or retries run out.
+func (s *Streamer) Start(ctx context.Context) error {
 	options, err := s.config.ToRueidisOptions()
 
 	if err != nil {
@@ -95,38 +104,42 @@ func (s *Streamer) Start() error {
 	}
 
 	s.clientOptions = options
+	ctx, s.cancel = context.WithCancel(ctx)
 
-	go s.runReader()
+	go s.runReader(ctx)
 
 	return nil
 }
 
 func (s *Streamer) Shutdown(ctx context.Context) error {
-	s.clientMu.RLock()
-	defer s.clientMu.RUnlock()
-
-	if s.client == nil {
+	if s.cancel == nil {
 		return nil
 	}
 
-	s.log.Debug("shutting down Redis streamer")
+	s.shutdownOnce.Do(func() {
+		s.log.Debug("shutting down Redis streamer")
+		s.cancel()
+		<-s.finishedCh
 
-	close(s.shutdownCh)
+		s.clientMu.RLock()
+		defer s.clientMu.RUnlock()
+		if s.client == nil {
+			return
+		}
 
-	<-s.finishedCh
+		res := s.client.Do(
+			ctx,
+			s.client.B().XgroupDelconsumer().Key(s.stream).Group(s.group).Consumername(s.consumerName).Build(),
+		)
 
-	res := s.client.Do(
-		context.Background(),
-		s.client.B().XgroupDelconsumer().Key(s.stream).Group(s.group).Consumername(s.consumerName).Build(),
-	)
+		err := res.Error()
 
-	err := res.Error()
+		if err != nil {
+			s.log.Error("failed to remove Redis stream consumer", "error", err)
+		}
 
-	if err != nil {
-		s.log.Error("failed to remove Redis stream consumer", "error", err)
-	}
-
-	s.client.Close()
+		s.client.Close()
+	})
 
 	return nil
 }
@@ -165,13 +178,27 @@ func (s *Streamer) Ready() <-chan struct{} {
 	return s.readyCh
 }
 
-func (s *Streamer) runReader() {
+func (s *Streamer) runReader(ctx context.Context) {
+	defer close(s.finishedCh)
+	defer s.cancel()
+
+	for ctx.Err() == nil {
+		err := s.consume(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		s.log.Error(err.Error())
+		if !s.maybeReconnect(ctx) {
+			return
+		}
+	}
+}
+
+func (s *Streamer) consume(ctx context.Context) error {
 	err := s.initClient()
 
 	if err != nil {
-		s.log.Error("failed to connect to Redis", "error", err)
-		s.maybeReconnect()
-		return
+		return fmt.Errorf("failed to connect to Redis: %w", err)
 	}
 
 	if s.reconnectAttempt > 0 {
@@ -181,7 +208,7 @@ func (s *Streamer) runReader() {
 	s.reconnectAttempt = 0
 
 	// First, create a consumer group for the stream
-	err = s.client.Do(context.Background(),
+	err = s.client.Do(ctx,
 		s.client.B().XgroupCreate().Key(s.stream).Group(s.group).Id("$").Mkstream().Build(),
 	).Error()
 
@@ -190,9 +217,7 @@ func (s *Streamer) runReader() {
 			if strings.HasPrefix(redisErr.Error(), "BUSYGROUP") {
 				s.log.Debug("Redis consumer group already exists")
 			} else {
-				s.log.Error("failed to create consumer group", "error", err)
-				s.maybeReconnect()
-				return
+				return fmt.Errorf("failed to create consumer group: %w", err)
 			}
 		}
 	}
@@ -204,18 +229,14 @@ func (s *Streamer) runReader() {
 
 	for {
 		select {
-		case <-s.shutdownCh:
-			s.log.Debug("stop consuming stream")
-			close(s.finishedCh)
-			return
+		case <-ctx.Done():
+			return ctx.Err()
 		default:
 			if lastClaimedAt+readBlockMilliseconds < time.Now().UnixMilli() {
-				reclaimed, err := s.autoclaimMessages(readBlockMilliseconds)
+				reclaimed, err := s.autoclaimMessages(ctx, readBlockMilliseconds)
 
 				if err != nil {
-					s.log.Error("failed to claim from Redis stream", "error", err)
-					s.maybeReconnect()
-					return
+					return fmt.Errorf("failed to claim from Redis stream: %w", err)
 				}
 
 				lastClaimedAt = time.Now().UnixMilli()
@@ -227,12 +248,10 @@ func (s *Streamer) runReader() {
 				}
 			}
 
-			messages, err := s.readFromStream(readBlockMilliseconds)
+			messages, err := s.readFromStream(ctx, readBlockMilliseconds)
 
 			if err != nil {
-				s.log.Error("failed to read from Redis stream", "error", err)
-				s.maybeReconnect()
-				return
+				return fmt.Errorf("failed to read from Redis stream: %w", err)
 			}
 
 			if messages != nil {
@@ -242,8 +261,8 @@ func (s *Streamer) runReader() {
 	}
 }
 
-func (s *Streamer) readFromStream(blockTime int64) ([]rueidis.XRangeEntry, error) {
-	streamRes := s.client.Do(context.Background(),
+func (s *Streamer) readFromStream(ctx context.Context, blockTime int64) ([]rueidis.XRangeEntry, error) {
+	streamRes := s.client.Do(ctx,
 		s.client.B().Xreadgroup().Group(s.group, s.consumerName).Block(blockTime).Streams().Key(s.stream).Id(">").Build(),
 	)
 
@@ -265,8 +284,8 @@ func (s *Streamer) readFromStream(blockTime int64) ([]rueidis.XRangeEntry, error
 	return nil, nil
 }
 
-func (s *Streamer) autoclaimMessages(blockTime int64) ([]rueidis.XRangeEntry, error) {
-	claimRes := s.client.Do(context.Background(),
+func (s *Streamer) autoclaimMessages(ctx context.Context, blockTime int64) ([]rueidis.XRangeEntry, error) {
+	claimRes := s.client.Do(ctx,
 		s.client.B().Xautoclaim().Key(s.stream).Group(s.group).Consumer(s.consumerName).MinIdleTime(fmt.Sprintf("%d", blockTime)).Start("0-0").Build(),
 	)
 
@@ -314,11 +333,20 @@ func (s *Streamer) handleRange(messages []rueidis.XRangeEntry) {
 	}
 }
 
-func (s *Streamer) maybeReconnect() {
+func (s *Streamer) maybeReconnect(ctx context.Context) bool {
 	if s.reconnectAttempt >= s.config.MaxReconnectAttempts {
-		close(s.finishedCh)
-		s.log.Error("failed to reconnect to Redis: attempts exceeded")
-		return
+		done, _ := ctx.Value(errorChannelKey{}).(chan<- error)
+		err := errors.New("failed to reconnect to Redis: attempts exceeded")
+		if done == nil {
+			s.log.Error(err.Error())
+			return false
+		}
+
+		select {
+		case done <- err:
+		case <-ctx.Done():
+		}
+		return false
 	}
 
 	s.reconnectAttempt++
@@ -326,7 +354,11 @@ func (s *Streamer) maybeReconnect() {
 	delay := utils.NextRetry(s.reconnectAttempt - 1)
 
 	s.log.Info(fmt.Sprintf("next Redis reconnect attempt in %s", delay))
-	time.Sleep(delay)
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(delay):
+	}
 
 	s.log.Info("reconnecting to Redis...")
 
@@ -339,5 +371,5 @@ func (s *Streamer) maybeReconnect() {
 
 	s.clientMu.Unlock()
 
-	go s.runReader()
+	return true
 }

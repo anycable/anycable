@@ -87,7 +87,8 @@ func (s *RedisBroadcaster) IsFanout() bool {
 }
 
 func (s *RedisBroadcaster) Start(done chan error) error {
-	if err := s.streamer.Start(); err != nil {
+	ctx := redis.WithErrorChannel(context.Background(), done)
+	if err := s.streamer.Start(ctx); err != nil {
 		return errorx.Decorate(err, "failed to initialize Redis stream")
 	}
 

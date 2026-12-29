@@ -53,6 +53,24 @@ func init() {
 	c.Do(context.Background(), c.B().XgroupDestroy().Key("__test__").Group("__tg__").Build())
 }
 
+func TestStreamerReconnectExhausted(t *testing.T) {
+	config := NewRedisConfig()
+	config.URL = "redis://127.0.0.1:0" // No server can listen on port zero.
+	config.MaxReconnectAttempts = 0
+
+	streamer := NewStreamer("__test__", "__tg__", &config, slog.Default())
+	done := make(chan error)
+	require.NoError(t, streamer.Start(WithErrorChannel(t.Context(), done)))
+	defer streamer.Shutdown(context.Background()) // nolint:errcheck
+
+	select {
+	case err := <-done:
+		require.ErrorContains(t, err, "failed to reconnect to Redis: attempts exceeded")
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected a terminal Redis reconnect error")
+	}
+}
+
 func TestStreamer(t *testing.T) {
 	if !redisAvailable {
 		t.Skip("Skipping Redis tests: no Redis available")
@@ -89,7 +107,7 @@ func TestStreamer(t *testing.T) {
 
 		streamer := NewStreamer(stream, group, &rconfig, l, StreamerWithHandler(handler), StreamerWithBlockMS(int64(block_ms)))
 
-		err := streamer.Start()
+		err := streamer.Start(t.Context())
 		require.NoError(t, err)
 
 		defer streamer.Shutdown(context.Background()) // nolint:errcheck
@@ -115,13 +133,13 @@ func TestStreamer(t *testing.T) {
 
 		streamer := NewStreamer(stream, group, &rconfig, l, StreamerWithHandler(handler), StreamerWithBlockMS(int64(block_ms)))
 
-		err := streamer.Start()
+		err := streamer.Start(t.Context())
 		require.NoError(t, err)
 
 		defer streamer.Shutdown(context.Background()) // nolint:errcheck
 
 		streamer2 := NewStreamer(stream, group, &rconfig, l, StreamerWithHandler(handler), StreamerWithBlockMS(int64(block_ms)))
-		err = streamer2.Start()
+		err = streamer2.Start(t.Context())
 		require.NoError(t, err)
 
 		defer streamer2.Shutdown(context.Background()) // nolint:errcheck
@@ -175,7 +193,7 @@ func TestStreamerAcksClaims(t *testing.T) {
 
 	streamer = NewStreamer(stream, group, &rconfig, l, StreamerWithHandler(handler), StreamerWithBlockMS(int64(block_ms)))
 
-	err := streamer.Start()
+	err := streamer.Start(t.Context())
 	require.NoError(t, err)
 	defer streamer.Shutdown(context.Background()) // nolint:errcheck
 
@@ -187,7 +205,7 @@ func TestStreamerAcksClaims(t *testing.T) {
 	require.NoError(t, publishToRedisStream(streamer.client, stream, "2"))
 
 	streamer2 := NewStreamer(stream, group, &rconfig, l, StreamerWithHandler(handler), StreamerWithBlockMS(int64(block_ms)))
-	err = streamer2.Start()
+	err = streamer2.Start(t.Context())
 	require.NoError(t, err)
 	defer streamer2.Shutdown(context.Background()) // nolint:errcheck
 
