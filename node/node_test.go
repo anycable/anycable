@@ -795,7 +795,7 @@ func TestPresence(t *testing.T) {
 			}, nil)
 
 		broker.On(
-			"PresenceAdd", "test_presence", "24", "user_24", "J. Bond",
+			"PresenceAdd", "test_presence", "24", &common.PresenceEvent{Type: common.PresenceJoinType, ID: "user_24", Info: "J. Bond"},
 		).Run(func(args mock.Arguments) {
 			node.HandleJoin("test_presence", &common.PresenceEvent{
 				Type: "join",
@@ -840,7 +840,7 @@ func TestPresence(t *testing.T) {
 			}, nil)
 
 		broker.On(
-			"PresenceAdd", "test_presence", "24", "user_24", "J. Bond",
+			"PresenceAdd", "test_presence", "24", &common.PresenceEvent{Type: common.PresenceJoinType, ID: "user_24", Info: "J. Bond"},
 		).Run(func(args mock.Arguments) {
 			node.HandleJoin("test_presence", &common.PresenceEvent{
 				Type: "join",
@@ -882,7 +882,7 @@ func TestPresence(t *testing.T) {
 			}, nil)
 
 		broker.On(
-			"PresenceAdd", mock.Anything, mock.Anything, mock.Anything, mock.Anything,
+			"PresenceAdd", mock.Anything, mock.Anything, mock.Anything,
 		).Run(func(args mock.Arguments) {
 			t.Error("PresenceAdd should not be called")
 		})

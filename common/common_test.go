@@ -297,6 +297,7 @@ func TestMessageJSONOmissionCompatibility(t *testing.T) {
 		{"stream without metadata", &StreamMessage{Stream: "s", Data: "{}"}, `{"stream":"s","data":"{}"}`},
 		{"stream with empty metadata", &StreamMessage{Stream: "s", Data: "{}", Meta: &StreamMessageMetadata{}}, `{"stream":"s","data":"{}","meta":{}}`},
 		{"stream with metadata and offset", &StreamMessage{Stream: "s", Data: "{}", Meta: &StreamMessageMetadata{Transient: true}, Offset: 42, Epoch: "test"}, `{"stream":"s","data":"{}","meta":{"transient":true},"offset":42,"epoch":"test"}`},
+		{"presence with internal metadata", &PresenceEvent{ID: "42", Meta: &StreamMessageMetadata{ExcludeSocket: "1.2"}}, `{"id":"42"}`},
 		{"presence without records", &PresenceInfo{Records: []*PresenceEvent{}}, `{"total":0}`},
 		{"history with streams", &HistoryRequest{Streams: map[string]HistoryPosition{"s": {}}}, `{"streams":{"s":{"epoch":"","offset":0}}}`},
 		{"command without history", &Message{Command: "subscribe", Identifier: "channel"}, `{"command":"subscribe","identifier":"channel"}`},

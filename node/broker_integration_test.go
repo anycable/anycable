@@ -547,6 +547,26 @@ func sharedIntegrationPresence(t *testing.T, node *Node, controller *mocks.Contr
 		assertReceive(t, mia, `{"type":"presence","identifier":"chat_1","message":{"type":"info","total":1,"records":[{"id":"13","info":{"name":"Mia"}}]}}`)
 	})
 
+	t.Run("Exclude only the joining socket", func(t *testing.T) {
+		sasha, mia, cleanup := setupSessions()
+		defer cleanup()
+
+		meta := &common.StreamMessageMetadata{ExcludeSocket: sasha.GetID()}
+		require.NoError(t, node.PresenceJoin(sasha, &common.Message{
+			Identifier: "chat_1",
+			Presence:   &common.PresenceEvent{ID: "42", Meta: meta},
+		}))
+		assertReceive(t, mia, `{"type":"presence","identifier":"chat_1","message":{"id":"42","type":"join"}}`)
+		assert.Equal(t, &common.StreamMessageMetadata{ExcludeSocket: sasha.GetID()}, meta)
+
+		require.NoError(t, node.PresenceJoin(mia, &common.Message{
+			Identifier: "chat_1",
+			Presence:   &common.PresenceEvent{ID: "13"},
+		}))
+		assertReceive(t, sasha, `{"type":"presence","identifier":"chat_1","message":{"id":"13","type":"join"}}`)
+		assertReceive(t, mia, `{"type":"presence","identifier":"chat_1","message":{"id":"13","type":"join"}}`)
+	})
+
 	t.Run("Presence expiration", func(t *testing.T) {
 		sasha, mia, cleanup := setupSessions()
 		defer cleanup()

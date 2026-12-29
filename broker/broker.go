@@ -9,6 +9,8 @@ import (
 	"github.com/anycable/anycable-go/common"
 )
 
+var errMissingPresence = errors.New("presence event is missing")
+
 // ErrSessionMoved is returned when trying to update a session that has been moved (restored by another session)
 var ErrSessionMoved = errors.New("session moved")
 
@@ -68,9 +70,9 @@ type Broker interface {
 
 	SupportsPresence() bool
 
-	// Adds a new presence record for the stream. Returns true if that's the first
-	// presence record for the presence ID (pid, a unique user presence identifier).
-	PresenceAdd(stream string, sid string, pid string, info interface{}) (*common.PresenceEvent, error)
+	// Adds a new presence record for the stream. Returns the join event only for the first
+	// session with this presence ID.
+	PresenceAdd(stream string, sid string, event *common.PresenceEvent) (*common.PresenceEvent, error)
 
 	// Removes a presence record for the stream. Returns true if that was the last
 	// record for the presence ID (pid).
@@ -243,7 +245,7 @@ func (LegacyBroker) SupportsPresence() bool {
 	return false
 }
 
-func (LegacyBroker) PresenceAdd(stream string, sid string, pid string, info interface{}) (*common.PresenceEvent, error) {
+func (LegacyBroker) PresenceAdd(stream string, sid string, event *common.PresenceEvent) (*common.PresenceEvent, error) {
 	return nil, errors.New("presence not supported")
 }
 

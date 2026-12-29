@@ -597,7 +597,7 @@ func (n *NATS) SupportsPresence() bool {
 	return false
 }
 
-func (n *NATS) PresenceAdd(stream string, sid string, pid string, info interface{}) (*common.PresenceEvent, error) {
+func (n *NATS) PresenceAdd(stream string, sid string, event *common.PresenceEvent) (*common.PresenceEvent, error) {
 	return nil, errors.New("presence not supported")
 }
 

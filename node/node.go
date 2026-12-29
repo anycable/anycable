@@ -1047,13 +1047,17 @@ func (n *Node) HandleLeave(stream string, msg *common.PresenceEvent) {
 }
 
 func (n *Node) broadcastPresenceEvent(stream string, msg *common.PresenceEvent) {
+	var meta common.StreamMessageMetadata
+	if msg.Meta != nil {
+		meta = *msg.Meta
+	}
+	meta.BroadcastType = common.PresenceType
+	meta.Transient = true
+
 	n.broker.HandleBroadcast(&common.StreamMessage{ // nolint:errcheck
 		Stream: stream,
 		Data:   string(utils.ToJSON(msg)),
-		Meta: &common.StreamMessageMetadata{
-			BroadcastType: common.PresenceType,
-			Transient:     true,
-		},
+		Meta:   &meta,
 	})
 }
 
@@ -1176,7 +1180,7 @@ func (n *Node) handlePresenceReply(s *Session, identifier string, event string, 
 		if presence == nil {
 			return errors.New("presence data is missing")
 		}
-		_, err = n.broker.PresenceAdd(stream, sid, presence.ID, presence.Info)
+		_, err = n.broker.PresenceAdd(stream, sid, presence)
 	} else if event == common.PresenceLeaveType {
 		_, err = n.broker.PresenceRemove(stream, sid)
 	} else {

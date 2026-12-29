@@ -543,7 +543,12 @@ func (b *Memory) SupportsPresence() bool {
 	return true
 }
 
-func (b *Memory) PresenceAdd(stream string, sid string, pid string, info interface{}) (*common.PresenceEvent, error) {
+func (b *Memory) PresenceAdd(stream string, sid string, event *common.PresenceEvent) (*common.PresenceEvent, error) {
+	if event == nil {
+		return nil, errMissingPresence
+	}
+	pid, info := event.ID, event.Info
+
 	b.presence.mu.Lock()
 
 	if _, ok := b.presence.streams[stream]; !ok {
@@ -584,17 +589,14 @@ func (b *Memory) PresenceAdd(stream string, sid string, pid string, info interfa
 	b.presence.mu.Unlock()
 
 	if newPresence {
-		ev := &common.PresenceEvent{
-			Type: common.PresenceJoinType,
-			ID:   pid,
-			Info: info,
-		}
+		ev := *event
+		ev.Type = common.PresenceJoinType
 
 		if b.presenter != nil {
-			b.presenter.HandleJoin(stream, ev)
+			b.presenter.HandleJoin(stream, &ev)
 		}
 
-		return ev, nil
+		return &ev, nil
 	}
 
 	return nil, nil

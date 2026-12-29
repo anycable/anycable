@@ -301,9 +301,9 @@ func TestGetUsersIntegration(t *testing.T) {
 	t.Run("Get users from presence channel with users", func(t *testing.T) {
 		channel := "presence-room-1"
 
-		_, err := memBroker.PresenceAdd(channel, "session-1", "user-1", map[string]string{"name": "Alice"})
+		_, err := memBroker.PresenceAdd(channel, "session-1", &common.PresenceEvent{ID: "user-1", Info: map[string]string{"name": "Alice"}})
 		require.NoError(t, err)
-		_, err = memBroker.PresenceAdd(channel, "session-2", "user-2", map[string]string{"name": "Bob"})
+		_, err = memBroker.PresenceAdd(channel, "session-2", &common.PresenceEvent{ID: "user-2", Info: map[string]string{"name": "Bob"}})
 		require.NoError(t, err)
 
 		users, err := client.GetChannelUsers(channel)

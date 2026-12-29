@@ -206,9 +206,9 @@ func (_m *Broker) Peak(stream string) (*common.StreamMessage, error) {
 	return r0, r1
 }
 
-// PresenceAdd provides a mock function with given fields: stream, sid, pid, info
-func (_m *Broker) PresenceAdd(stream string, sid string, pid string, info interface{}) (*common.PresenceEvent, error) {
-	ret := _m.Called(stream, sid, pid, info)
+// PresenceAdd provides a mock function with given fields: stream, sid, event
+func (_m *Broker) PresenceAdd(stream string, sid string, event *common.PresenceEvent) (*common.PresenceEvent, error) {
+	ret := _m.Called(stream, sid, event)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PresenceAdd")
@@ -216,19 +216,19 @@ func (_m *Broker) PresenceAdd(stream string, sid string, pid string, info interf
 
 	var r0 *common.PresenceEvent
 	var r1 error
-	if rf, ok := ret.Get(0).(func(string, string, string, interface{}) (*common.PresenceEvent, error)); ok {
-		return rf(stream, sid, pid, info)
+	if rf, ok := ret.Get(0).(func(string, string, *common.PresenceEvent) (*common.PresenceEvent, error)); ok {
+		return rf(stream, sid, event)
 	}
-	if rf, ok := ret.Get(0).(func(string, string, string, interface{}) *common.PresenceEvent); ok {
-		r0 = rf(stream, sid, pid, info)
+	if rf, ok := ret.Get(0).(func(string, string, *common.PresenceEvent) *common.PresenceEvent); ok {
+		r0 = rf(stream, sid, event)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*common.PresenceEvent)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(string, string, string, interface{}) error); ok {
-		r1 = rf(stream, sid, pid, info)
+	if rf, ok := ret.Get(1).(func(string, string, *common.PresenceEvent) error); ok {
+		r1 = rf(stream, sid, event)
 	} else {
 		r1 = ret.Error(1)
 	}

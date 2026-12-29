@@ -320,38 +320,46 @@ func TestMemory_Presence(t *testing.T) {
 
 	broker := NewMemoryBroker(nil, presenter, &config)
 
-	ev, err := broker.PresenceAdd("a", "s1", "user_1", map[string]interface{}{"name": "John"})
+	meta := &common.StreamMessageMetadata{ExcludeSocket: "s1"}
+	ev, err := broker.PresenceAdd("a", "s1", &common.PresenceEvent{ID: "user_1", Info: map[string]interface{}{"name": "John"}, Meta: meta})
 	require.NoError(t, err)
 
 	presenter.AssertCalled(t, "HandleJoin", "a", &common.PresenceEvent{
+		Meta: meta,
 		Type: common.PresenceJoinType,
 		ID:   "user_1",
 		Info: map[string]interface{}{"name": "John"},
 	})
+
+	assert.Equal(t, meta, ev.Meta)
+	stored, err := broker.PresenceInfo("a")
+	require.NoError(t, err)
+	require.Len(t, stored.Records, 1)
+	assert.Nil(t, stored.Records[0].Meta)
 
 	assert.Equal(t, "user_1", ev.ID)
 	assert.Equal(t, "join", ev.Type)
 	assert.Equal(t, map[string]interface{}{"name": "John"}, ev.Info)
 
 	// Adding presence for the same session with different ID is illegal
-	ev, err = broker.PresenceAdd("a", "s1", "user_2", map[string]interface{}{"name": "Boo"})
+	ev, err = broker.PresenceAdd("a", "s1", &common.PresenceEvent{ID: "user_2", Info: map[string]interface{}{"name": "Boo"}})
 	require.Error(t, err)
 	assert.Nil(t, ev)
 
-	ev, err = broker.PresenceAdd("a", "s2", "user_1", map[string]interface{}{"name": "Jack"})
+	ev, err = broker.PresenceAdd("a", "s2", &common.PresenceEvent{ID: "user_1", Info: map[string]interface{}{"name": "Jack"}})
 	require.NoError(t, err)
 	assert.Nil(t, ev)
 
 	// No new presence event has been triggered
 	presenter.AssertNumberOfCalls(t, "HandleJoin", 1)
 
-	ev, err = broker.PresenceAdd("a", "s3", "user_2", map[string]interface{}{"name": "Alice"})
+	ev, err = broker.PresenceAdd("a", "s3", &common.PresenceEvent{ID: "user_2", Info: map[string]interface{}{"name": "Alice"}})
 	require.NoError(t, err)
 	assert.Equal(t, "user_2", ev.ID)
 
 	presenter.AssertNumberOfCalls(t, "HandleJoin", 2)
 
-	ev, err = broker.PresenceAdd("b", "s3", "user_2", map[string]interface{}{"name": "Alice"})
+	ev, err = broker.PresenceAdd("b", "s3", &common.PresenceEvent{ID: "user_2", Info: map[string]interface{}{"name": "Alice"}})
 	require.NoError(t, err)
 	assert.Equal(t, "user_2", ev.ID)
 
@@ -410,8 +418,8 @@ func TestMemory_expirePresence(t *testing.T) {
 
 		broker := NewMemoryBroker(nil, nil, &config)
 
-		broker.PresenceAdd("a", "s1", "user_1", "john") // nolint: errcheck
-		broker.PresenceAdd("a", "s2", "user_2", "kate") // nolint: errcheck
+		broker.PresenceAdd("a", "s1", &common.PresenceEvent{ID: "user_1", Info: "john"}) // nolint: errcheck
+		broker.PresenceAdd("a", "s2", &common.PresenceEvent{ID: "user_2", Info: "kate"}) // nolint: errcheck
 
 		info, err := broker.PresenceInfo("a")
 		require.NoError(t, err)
@@ -438,7 +446,7 @@ func TestMemory_expirePresence(t *testing.T) {
 
 		time.Sleep(1000 * time.Millisecond)
 
-		broker.PresenceAdd("a", "s3", "user_1", "jack") // nolint: errcheck
+		broker.PresenceAdd("a", "s3", &common.PresenceEvent{ID: "user_1", Info: "jack"}) // nolint: errcheck
 
 		broker.expire()
 

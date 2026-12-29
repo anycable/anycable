@@ -160,7 +160,12 @@ func (c *Controller) Subscribe(ctx context.Context, sid string, env *common.Sess
 				}, errors.New("presence data must contain user_id")
 			}
 
-			presenceEvent = &common.PresenceEvent{Type: common.PresenceJoinType, ID: userPresence.UserID, Info: userPresence.UserInfo}
+			presenceEvent = &common.PresenceEvent{
+				Type: common.PresenceJoinType,
+				ID:   userPresence.UserID,
+				Info: userPresence.UserInfo,
+				Meta: &common.StreamMessageMetadata{ExcludeSocket: sid},
+			}
 		}
 
 		if c.broker != nil {

@@ -73,6 +73,7 @@ func TestPusherController(t *testing.T) {
 		assert.Equal(t, "presence-room", res.IState[common.WHISPER_STREAM_STATE])
 		assert.Equal(t, "presence-room", res.IState[common.PRESENCE_STREAM_STATE])
 		assert.Equal(t, -1, res.DisconnectInterest)
+		assert.Equal(t, &common.StreamMessageMetadata{ExcludeSocket: "1234.1234"}, res.Presence.Meta)
 		assert.Equal(t, "b4", res.Presence.ID)
 		assert.Equal(t, common.PresenceJoinType, res.Presence.Type)
 		assert.Equal(t, map[string]interface{}{"name": "bob"}, res.Presence.Info)

@@ -233,9 +233,10 @@ func (c *ConnectResult) ToCallResult() *CallResult {
 }
 
 type PresenceEvent struct {
-	Type string      `json:"type,omitempty"`
-	Info interface{} `json:"info,omitzero"`
-	ID   string      `json:"id"`
+	Meta *StreamMessageMetadata `json:"-"`
+	Type string                 `json:"type,omitempty"`
+	Info interface{}            `json:"info,omitzero"`
+	ID   string                 `json:"id"`
 }
 
 type PresenceInfo struct {
