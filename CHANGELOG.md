@@ -2,6 +2,8 @@
 
 ## master
 
+## 1.6.24 (2026-12-30)
+
 - Support `POST /batch_events` in the Pusher HTTP API and respond with 404 to unsupported `POST` paths.
 
 - Reject Pusher presence subscriptions when the broker does not support presence and warn at startup.
