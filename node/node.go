@@ -938,6 +938,10 @@ func (n *Node) Disconnect(s *Session) error {
 	// unsubscribe from all streams to clean up broker subscriptions
 	n.unsubscribeSessionStreams(s)
 
+	if s.IsResumeable() && !s.NonRecoverable() {
+		n.hub.AddZombieSession(s.GetID(), 2*s.resumeInterval, n.broker.MoveSession)
+	}
+
 	// Make sure session is removed from hub, so we don't try to send
 	// broadcast messages to them
 	n.hub.RemoveSession(s)

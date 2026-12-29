@@ -681,3 +681,37 @@ func BenchmarkBroadcast(b *testing.B) {
 		})
 	}
 }
+
+func TestZombieSessions(t *testing.T) {
+	h := NewHub(2, slog.Default())
+	go h.Run()
+	defer h.Shutdown()
+
+	revoked := make(chan string, 3)
+	for _, sid := range []string{"first", "second", "expired"} {
+		s := NewMockSessionWithIdentifiers(sid, "user")
+		h.AddSession(s)
+		ttl := time.Minute
+		if sid == "expired" {
+			ttl = -time.Second
+		}
+		h.AddZombieSession(sid, ttl, func(id string) (bool, error) {
+			assert.Equal(t, sid, id)
+			revoked <- id
+			return true, nil
+		})
+		h.RemoveSession(s)
+	}
+	h.expireZombieSessions(time.Now())
+	require.Len(t, h.zombies["user"], 2)
+	require.Nil(t, h.FindByIdentifier("user"))
+
+	active := NewMockSessionWithIdentifiers("active", "user")
+	h.AddSession(active)
+	h.RemoteDisconnect(&common.RemoteDisconnectMessage{Identifier: "user"})
+	require.Eventually(t, func() bool { return active.Closed() && len(revoked) == 2 }, time.Second, time.Millisecond)
+	assert.ElementsMatch(t, []string{"first", "second"}, []string{<-revoked, <-revoked})
+	h.mu.RLock()
+	assert.Empty(t, h.zombies)
+	h.mu.RUnlock()
+}

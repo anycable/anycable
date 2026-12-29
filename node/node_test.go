@@ -1221,6 +1221,11 @@ func TestAuthenticateSignsWelcome(t *testing.T) {
 }
 
 func TestRestoreSessionAfterRemoteDisconnect(t *testing.T) {
+	t.Run("active", func(t *testing.T) { testRemoteDisconnectRestore(t, false) })
+	t.Run("already disconnected", func(t *testing.T) { testRemoteDisconnectRestore(t, true) })
+}
+
+func testRemoteDisconnectRestore(t *testing.T, disconnected bool) {
 	node := NewMockNode()
 
 	bconf := broker.NewConfig()
@@ -1239,17 +1244,26 @@ func TestRestoreSessionAfterRemoteDisconnect(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, common.SUCCESS, res.Status)
 
+	if disconnected {
+		prev.Disconnect("network lost", ws.CloseGoingAway)
+		require.Zero(t, node.hub.Size())
+		require.Zero(t, node.hub.UniqSize())
+	}
+
 	cached, err := br.RestoreSession("114")
 	require.NoError(t, err)
 	require.NotNil(t, cached)
 
 	node.RemoteDisconnect(&common.RemoteDisconnectMessage{Identifier: "user-114", Reconnect: true})
 
-	require.Eventually(t, prev.IsClosed, 2*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool {
+		entry, restoreErr := br.RestoreSession("114")
+		return prev.IsClosed() && restoreErr == nil && entry == nil
+	}, 2*time.Second, 10*time.Millisecond)
 
-	cached, err = br.RestoreSession("114")
-	require.NoError(t, err)
-	assert.Nil(t, cached)
+	if disconnected {
+		require.ErrorIs(t, br.CommitSession("114", prev), broker.ErrSessionMoved)
+	}
 
 	session := NewMockSessionWithEnv("214", node, "/cable", &map[string]string{"id": "user-114"}, WithKeepaliveIntervals(time.Minute, time.Minute), WithPrevSID("114--"+prev.restoreToken))
 	session.broker = br

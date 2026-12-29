@@ -5,6 +5,7 @@ import (
 	"hash/fnv"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/anycable/anycable-go/common"
 	"github.com/anycable/anycable-go/encoders"
@@ -63,6 +64,8 @@ type Hub struct {
 	// Identifiers to session
 	identifiers map[string]map[string]bool
 
+	zombies map[string]map[string]zombieSession
+
 	// Messages for specified stream
 	broadcast chan *common.StreamMessage
 
@@ -100,6 +103,7 @@ func NewHub(poolSize int, l *slog.Logger) *Hub {
 		register:    make(chan HubRegistration, 2048),
 		sessions:    make(map[string]*HubSessionInfo),
 		identifiers: make(map[string]map[string]bool),
+		zombies:     make(map[string]map[string]zombieSession),
 		gates:       buildGates(ctx, poolSize, l),
 		gatesNum:    poolSize,
 		pool:        utils.NewGoPool("remote commands", 256),
@@ -111,6 +115,9 @@ func NewHub(poolSize int, l *slog.Logger) *Hub {
 
 // Run makes hub active
 func (h *Hub) Run() {
+	sweep := time.NewTicker(time.Minute)
+	defer sweep.Stop()
+
 	h.done.Add(1)
 	for {
 		select {
@@ -126,6 +133,9 @@ func (h *Hub) Run() {
 
 		case command := <-h.disconnect:
 			h.disconnectSessions(command.Identifier, command.Reconnect)
+
+		case now := <-sweep.C:
+			h.expireZombieSessions(now)
 
 		case <-h.shutdown:
 			h.doneFn()
@@ -201,6 +211,43 @@ func (h *Hub) AddSession(session HubSession) {
 	h.log.With("sid", uid).Debug(
 		"registered", "ids", identifiers,
 	)
+}
+
+type zombieSession struct {
+	expires time.Time
+	revoke  func(string) (bool, error)
+}
+
+func (h *Hub) AddZombieSession(sid string, ttl time.Duration, revoke func(string) (bool, error)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	info, ok := h.sessions[sid]
+	if !ok {
+		return
+	}
+
+	identifier := info.session.GetIdentifiers()
+	if h.zombies[identifier] == nil {
+		h.zombies[identifier] = make(map[string]zombieSession)
+	}
+	h.zombies[identifier][sid] = zombieSession{expires: time.Now().Add(ttl), revoke: revoke}
+}
+
+func (h *Hub) expireZombieSessions(now time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	for identifier, sessions := range h.zombies {
+		for sid, zombie := range sessions {
+			if !zombie.expires.After(now) {
+				delete(sessions, sid)
+			}
+		}
+		if len(sessions) == 0 {
+			delete(h.zombies, identifier)
+		}
+	}
 }
 
 func (h *Hub) RemoveSession(session HubSession) {
@@ -311,10 +358,11 @@ func (h *Hub) broadcastToStream(streamMsg *common.StreamMessage) {
 
 func (h *Hub) disconnectSessions(identifier string, reconnect bool) {
 	h.mu.RLock()
-	ids, ok := h.identifiers[identifier]
+	ids, active := h.identifiers[identifier]
+	_, zombies := h.zombies[identifier]
 	h.mu.RUnlock()
 
-	if !ok {
+	if !active && !zombies {
 		h.log.Debug("cannot disconnect session", "identifier", identifier, "reason", "not found")
 		return
 	}
@@ -334,10 +382,25 @@ func (h *Hub) disconnectSessions(identifier string, reconnect bool) {
 
 		h.mu.RUnlock()
 
+		h.disconnectZombieSessions(identifier)
+
 		for _, session := range sessions {
 			session.DisconnectWithMessage(msg, common.REMOTE_DISCONNECT_REASON)
 		}
 	})
+}
+
+func (h *Hub) disconnectZombieSessions(identifier string) {
+	h.mu.Lock()
+	sessions := h.zombies[identifier]
+	delete(h.zombies, identifier)
+	h.mu.Unlock()
+
+	for sid, zombie := range sessions {
+		if _, err := zombie.revoke(sid); err != nil {
+			h.log.Error("failed to revoke zombie session", "sid", sid, "error", err)
+		}
+	}
 }
 
 func (h *Hub) FindByIdentifier(id string) HubSession {
