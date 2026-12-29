@@ -133,13 +133,13 @@ func TestHandleCommand(t *testing.T) {
 
 	t.Run("Subscribe (presence without a broker)", func(t *testing.T) {
 		app := NewMockExecutor(NewController(broker.NewLegacyBroker(nil), &conf, slog.Default()))
-		executor := NewExecutor(app, verifier)
+		executor2 := NewExecutor(app, verifier)
 		conn := mocks.NewMockConnection()
-		session := buildSession(conn, n, executor)
+		session := buildSession(conn, n, executor2)
 		defer session.Disconnect("test", 0)
 
 		msg := common.Message{Command: "subscribe", Identifier: fmt.Sprintf(`{"channel":"$pusher","stream":"%s"}`, presence_stream), Data: &PusherSubscriptionData{Auth: presence_signature, Channel: presence_stream, ChannelData: presence_data}}
-		require.NoError(t, executor.HandleCommand(session, &msg))
+		require.NoError(t, executor2.HandleCommand(session, &msg))
 
 		res, err := conn.Read()
 		require.NoError(t, err)
