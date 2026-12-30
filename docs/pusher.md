@@ -191,13 +191,13 @@ AnyCable doesn't aim to provide 100% compatibility with the current or future Pu
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Public channels | ✅ | Can be [disabled or restricted by prefix](#restrict-public-channels) |
+| Public channels | ✅ | [You can disable public channels or restrict them by prefix.](#restrict-public-channels) |
 | Private channels | ✅ | Require a signed subscription |
-| Presence channels | ✅ | Require a [broker with presence support](#presence-channels) |
+| Presence channels | ✅ | [Presence channels require a broker with presence support.](#presence-channels) |
 | Encrypted channels (`private-encrypted-*`) | ✅ | AnyCable relays the encrypted payload. Use [SDKs with encryption support](https://pusher.com/docs/channels/using_channels/encrypted-channels/). |
 | Client events (whispers) | ✅ | Private and presence channels |
 | `POST /events` | ✅ | Supports `socket_id` exclusion |
-| `POST /batch_events` | ✅ | Supports [per-event socket exclusion](#trigger-a-batch-of-events) |
+| `POST /batch_events` | ✅ | [You can exclude a socket for each event.](#trigger-a-batch-of-events) |
 | `GET /channels/{channel}/users` | ✅ | Lists users in a presence channel |
 | `GET /channels`, `GET /channels/{channel}` | ⚙️ | Unsupported (404) |
 | Cache channels (`cache-*`) | ⚙️ | Treated as regular channels. No cached event or `pusher:cache_miss`. |
